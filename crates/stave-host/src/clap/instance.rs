@@ -9,7 +9,7 @@
 //! back before the next block.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use stave_core::Event;
@@ -18,6 +18,7 @@ use super::control::ClapPort;
 use super::processor::{ClapProcessor, ClapStats};
 use crate::instance::{Instance, Layout, StateError, Tail};
 use crate::param::{Param, ParamError};
+use crate::preset::PresetIoError;
 use crate::realtime::{Block, ControlPort, Controller, ParamInfo, Processor};
 
 /// What was opened.
@@ -187,5 +188,37 @@ impl Instance for ClapInstance {
         let port = self.port.get_mut();
         port.claim_main();
         port.load_state(bytes)
+    }
+
+    /// A `.vstpreset` through the plugin's own `preset-load`
+    /// (`from_location`, a file), so the plugin checks the class id
+    /// against the one its VST3 build really has and loads the `Comp`
+    /// chunk itself; its `on_error` text is the refusal. A plugin without
+    /// `preset-load`, and a VST2 `.fxp`/`.fxb`, load through the state
+    /// ([`crate::preset::load`]).
+    fn load_preset(&mut self, path: &Path) -> Result<(), PresetIoError> {
+        let mut magic = [0; 4];
+        let vst2 = std::fs::File::open(path)
+            .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut magic))
+            .is_ok()
+            && &magic == b"CcnK";
+        if !vst2 {
+            let absolute = std::path::absolute(path)?;
+            let c_path = std::ffi::CString::new(absolute.to_string_lossy().into_owned())
+                .map_err(|e| PresetIoError::Io(std::io::Error::other(e)))?;
+            let port = self.port.get_mut();
+            port.claim_main();
+            if let Some(loaded) = port.load_preset_file(&c_path) {
+                return loaded.map_err(|reason| PresetIoError::Refused { reason });
+            }
+        }
+        crate::preset::load(self, path)
+    }
+
+    /// A CLAP has no VST3 class id of its own. A stave plugin's VST3
+    /// twin derives its id from the plugin id, so that is the one a
+    /// preset from either format carries and loads into both.
+    fn preset_class(&self) -> Option<stave_preset::ClassId> {
+        Some(stave_preset::ClassId::derived(&self.info.id, "component"))
     }
 }

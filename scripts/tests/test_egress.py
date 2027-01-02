@@ -17,6 +17,15 @@ pip-installs numpy and soundfile from PyPI and fetches Splinter's sources
 from raw.githubusercontent.com. A warm cache hid it until the gates were
 unpinned; land-41e04edd then ran cold and exited 1 at `plugins` with a
 403 on /simple/numpy/ (m-01a2d45b, 2027-01-02).
+
+crates.io, npm and Playwright were the image's: ctrl:image/session
+declares them, and an instance on it may reach them. ctrl:image/stave-ci
+is built from the session image but is its own image resource, and
+ci/image/image.yaml declared no egress, so the gates lost crates.io when
+they moved onto it (m-425f5986). A warm Cargo registry at /cache hid it
+until land-0f410db3's stave-gate-1 asked index.crates.io and was refused
+(m-01a2d70a, 2027-01-02). The stave-ci image now declares the session
+image's hosts.
 """
 from pathlib import Path
 import re
@@ -35,15 +44,31 @@ def tools_hosts():
     for host in list(hosts):
         hosts |= REDIRECTS.get(host, set())
     return hosts
+# ctrl:image/session's egress (`ctrl get ctrl:image/session`), which
+# ctrl:image/stave-ci must declare too: Cargo's sparse index and its crates,
+# npm's registry and Playwright's browser downloads.
+IMAGE_HOSTS = {'index.crates.io', 'static.crates.io', 'registry.npmjs.org', 'cdn.playwright.dev',
+               'playwright.download.prss.microsoft.com', 'play.googleapis.com'}
+
+
+def image_hosts():
+    """The egress hosts ci/image/image.yaml declares for ctrl:image/stave-ci."""
+    text = (ROOT / 'ci' / 'image' / 'image.yaml').read_text()
+    m = re.search(r'\n  egress:\n((?:    - [a-z0-9.-]+\s*(?:#.*)?\n)+)', text)
+    return set(re.findall(r'- ([a-z0-9.-]+)', m.group(1))) if m else set()
+
+
 # scripts/prepare.sh's downloads in bitdepth-audio/stave-plugins (pip's index
 # and its wheels, and samples.py's raw_url).
 PREPARE_HOSTS = {'pypi.org', 'files.pythonhosted.org', 'raw.githubusercontent.com'}
 
 
 def preparers():
-    """The pipeline files with a step that runs stave-plugins' scripts/prepare.sh."""
+    """The pipeline files with a step that runs stave-plugins' scripts/prepare.sh
+    (ci/plugins.sh and the host pass's scripts/host-pass/linux.sh run it)."""
     return [p for p in sorted((ROOT / 'ci').rglob('*.yaml'))
-            if re.search(r'scripts/prepare\.sh|ci/plugins\.sh', p.read_text())]
+            if re.search(r'scripts/prepare\.sh|ci/plugins\.sh|scripts/host-pass/linux\.sh',
+                         p.read_text())]
 
 
 def installers():
@@ -93,7 +118,9 @@ class Egress(unittest.TestCase):
 
     def test_preparers_found(self):
         names = {str(p.relative_to(ROOT)) for p in preparers()}
-        self.assertTrue({'ci/land.yaml', 'ci/stave-plugins/land.yaml'} <= names, names)
+        self.assertTrue({'ci/land.yaml', 'ci/stave-plugins/land.yaml', 'ci/host-pass.yaml'} <= names,
+                        names)
+        self.assertIn('scripts/prepare.sh', (ROOT / 'scripts/host-pass/linux.sh').read_text())
 
     def test_every_preparer_declares_prepare_hosts(self):
         for path in preparers():
@@ -103,6 +130,9 @@ class Egress(unittest.TestCase):
                 with self.subTest(pipeline=str(path.relative_to(ROOT)), instance=name):
                     self.assertIsNotNone(hosts, 'declares no egress hosts')
                     self.assertFalse(PREPARE_HOSTS - hosts, 'missing egress hosts')
+
+    def test_stave_ci_image_declares_session_hosts(self):
+        self.assertFalse(IMAGE_HOSTS - image_hosts(), 'ci/image/image.yaml: missing egress hosts')
 
 
 if __name__ == '__main__':

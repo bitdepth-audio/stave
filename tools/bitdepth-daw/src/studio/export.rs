@@ -775,6 +775,7 @@ mod tests {
             bypass,
             state: Default::default(),
             values: Default::default(),
+            automation: Default::default(),
             mpe_bend: crate::session::MPE_BEND,
         };
         let mut t = Track::new(1, Kind::Audio, String::new());
@@ -838,6 +839,7 @@ mod tests {
             bypass: false,
             state: vec![1, 2].into(),
             values: Default::default(),
+            automation: Default::default(),
             mpe_bend: crate::session::MPE_BEND,
         }];
         t.automation = vec![
@@ -899,6 +901,7 @@ mod tests {
             bypass: false,
             state: Default::default(),
             values: Default::default(),
+            automation: Default::default(),
             mpe_bend: crate::session::MPE_BEND,
         }];
         t.volume_db = -3.0;

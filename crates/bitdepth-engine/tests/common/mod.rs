@@ -63,6 +63,9 @@ impl Processor for Latent {
     fn tail(&self) -> Option<u32> {
         Some(0)
     }
+    fn reset(&mut self) {
+        self.line.clear();
+    }
     fn process(&mut self, cx: &mut ProcessContext) {
         self.line.run(cx.inputs, cx.outputs, cx.frames);
     }

@@ -4,8 +4,10 @@
 //!
 //! The engine and its plug-ins are prepared for blocks up to at least
 //! `bitdepth_engine::RENDER_BLOCK` frames, so a render runs large blocks
-//! (`Plan::block`) with nothing re-prepared and every plugin keeping its
-//! state. A tap's recording starts at the range start but lags it by the
+//! (`Plan::block`) with nothing re-prepared. It starts by resetting the
+//! engine (`AudioEngine::reset`): every plugin plays the range as a fresh
+//! instance would, not carrying on from what it played or idled through
+//! live (an LFO part-way round, a warm suppressor). A tap's recording starts at the range start but lags it by the
 //! latency of the paths into it (PDC); that many leading frames are
 //! dropped, so frame 0 of every file is the range start.
 
@@ -36,9 +38,10 @@ fn spool(t: &Tap) -> std::sync::MutexGuard<'_, Spool> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Render `plan` into `taps` (each lagging by `latency[i]`); the engine's
-/// transport is already playing from the range start. Returns each tap's
-/// stereo recording, aligned and of one common length, on disk.
+/// Render `plan` into `taps` (each lagging by `latency[i]`) from a reset
+/// engine; the engine's transport is already playing from the range start
+/// (or sent there). Returns each tap's stereo recording, aligned and of
+/// one common length, on disk.
 pub fn run(
     engine: &mut AudioEngine,
     taps: &[Tap],
@@ -51,6 +54,7 @@ pub fn run(
     let cap = need + plan.tail;
     let hold = (HOLD * engine.sample_rate()) as u64;
     let (mut rendered, mut quiet) = (0u64, 0u64);
+    engine.reset();
     while rendered < cap {
         if job.cancelled() {
             return Err(super::RenderError::Cancelled);

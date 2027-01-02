@@ -131,3 +131,55 @@ fn transport_beats() {
     assert_eq!(t.beats_per_frame(48_000.0), 1.0 / 24_000.0);
     assert_eq!(t.beat(48_000.0), 2.0);
 }
+
+/// Block `k`'s value in [`held_per_block`].
+fn held(k: usize) -> f32 {
+    k as f32 / 1024.0
+}
+
+/// A value held per 512-frame block, written as a client writes it: each
+/// block's start in beats from its seconds (`frames / rate · bpm / 60`),
+/// with the value repeated at the next block's start so the envelope
+/// steps there.
+fn held_per_block(blocks: usize) -> Vec<Point> {
+    let beat = |frame: usize| frame as f64 / RATE * 120.0 / 60.0;
+    let mut points = Vec::new();
+    for k in 0..blocks {
+        points.push(Point::linear(beat(k * 512), held(k)));
+        points.push(Point::linear(beat((k + 1) * 512), held(k)));
+    }
+    points
+}
+
+#[test]
+fn a_step_on_a_frame_is_heard_on_that_frame() {
+    // Whether a block start's beat rounds just under or just over the
+    // point's, the step lands on the frame it was written for, never the
+    // one after it.
+    let blocks = 375;
+    let (mut w, mut r) = Lane::new(2 * blocks);
+    w.publish(&held_per_block(blocks)).unwrap();
+    let t = Transport {
+        playing: true,
+        position: 0,
+        tempo: 120.0,
+        loop_region: None,
+    };
+    let step = t.beats_per_frame(RATE);
+    let mut heard = vec![0.0f32; blocks * 512];
+    for (b, out) in heard.chunks_mut(1024).enumerate() {
+        let at = Transport {
+            position: (b * 1024) as u64,
+            ..t
+        };
+        assert!(r.render(at.beat(RATE), step, out));
+    }
+    let late: Vec<usize> = (1..blocks)
+        .filter(|&k| heard[k * 512] != held(k))
+        .map(|k| k * 512)
+        .collect();
+    assert!(late.is_empty(), "steps a frame late at frames {late:?}");
+    for k in 1..blocks {
+        assert_eq!(heard[k * 512 - 1], held(k - 1), "frame {}", k * 512 - 1);
+    }
+}

@@ -81,13 +81,34 @@ RMS 60 dB under the reference's (`--budget relative:-60`).
 plugin at its pinned framework, stages each as `SLUG.clap` and
 `SLUG.vst3`, and runs `scripts/host-pass.py` (scripts/host-pass/linux.sh);
 scripts/host-pass/commit.sh commits compat/ on a `compat/…` branch of
-main, which lands through the gate. Today the leg plays REAPER (pinned in
-ci/tools.sh, `install reaper`) under Xvfb with its dummy audio device at
-the case's rate and block: scripts/host-pass/reaper.lua runs the seven
-steps as a ReaScript, each in a fresh configuration with only the one
-plugin on its paths. A cell that fails is played once more, and both
-attempts are kept. `scripts/compat.py summary` lists the tallies and
-every cell that did not pass.
+main, which lands through the gate. Today the leg plays two hosts
+(HOST_PASS_HOSTS, default `reaper bloom`):
+
+- REAPER (pinned in ci/tools.sh, `install reaper`) under Xvfb with its
+  dummy audio device at the case's rate and block:
+  scripts/host-pass/reaper.lua runs the seven steps as a ReaScript, each
+  in a fresh configuration with only the one plugin on its paths.
+- Bloom, built from the same stave commit (`bitdepth open --no-audio`),
+  each step asked for over its local API, with a fresh HOME whose
+  `~/.clap` or `~/.vst3` holds only the one plugin, at 120 BPM as
+  stave-host's reference and REAPER play; the bounce is the track's
+  stem, 32-bit float.
+  Bloom embeds no plugin editors on Linux yet, so there it runs headless
+  and every cell fails `editor` with that reason; the host log keeps
+  what the later steps did.
+
+Every stave-plugins landing is a release, and queues the pass (the
+`host-pass` queue, from ci/stave-plugins/land.yaml's `then`). After the
+cells are published, scripts/host-pass/threads.py files a thread on
+bitdepth-audio.work, tagged `work` and `compat-fail`, for each failure
+the run recorded that no open `compat-fail` thread names (by its result
+file). It files one thread per plugin, host, OS and failing step, or one
+for the whole host and OS when four plugins or more fail the same step,
+and at most six a run.
+
+A cell that fails is played once more, and both attempts are kept.
+`scripts/compat.py summary` lists the tallies and every cell that did
+not pass.
 
 One cell by hand, for a plugin under work:
 
@@ -97,6 +118,9 @@ ci/tools.sh run scripts/host-pass.py reaper --stave target/release/stave \
   --bundles DIR --format clap --plugin kiln --plugins-version local \
   --run ctrl:run/local --compat /tmp/compat --work /tmp/host-pass
 ```
+
+For Bloom, `bloom --bloom target/release/bitdepth` in place of
+`reaper` (and `cargo build --release -p bitdepth-daw --bin bitdepth`).
 
 (`--compat` names a scratch copy of compat/: the store takes only what
 a pipeline run recorded.)

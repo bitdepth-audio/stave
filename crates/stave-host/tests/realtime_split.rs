@@ -205,3 +205,25 @@ fn opened_clap_runs_as_an_offline_instance() {
     inst.process(&[&x, &x], &mut [&mut a[..x.len()], &mut b[..x.len()]], &[]);
     assert!(a[..x.len()].iter().any(|v| *v != 0.0));
 }
+
+#[test]
+fn a_stage_reset_clears_its_ring() {
+    let (mut p, _c) = opened("stage:reverb/plate_emt140");
+    let l = p.layout();
+    let tone: Vec<f32> = (0..BLOCK).map(|i| (i as f32 * 0.07).sin() * 0.25).collect();
+    let silence = vec![0.0f32; BLOCK];
+    let mut out = vec![vec![0.0f32; BLOCK]; l.outputs];
+    let pool = InlinePool;
+    let mut block = |p: &mut dyn Processor, input: &[f32]| {
+        let ins: Vec<&[f32]> = (0..l.inputs).map(|_| input).collect();
+        let mut outs: Vec<&mut [f32]> = out.iter_mut().map(|o| &mut o[..]).collect();
+        p.process(&ins, &mut outs, &Block::new(&[], &[]).with_pool(&pool));
+        out.iter().flatten().any(|v| *v != 0.0)
+    };
+    for _ in 0..8 {
+        block(p.as_mut(), &tone);
+    }
+    assert!(block(p.as_mut(), &silence), "the plate rings on");
+    p.reset();
+    assert!(!block(p.as_mut(), &silence), "silent after the reset");
+}

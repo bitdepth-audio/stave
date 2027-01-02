@@ -5,8 +5,10 @@
 //! pure-Rust test double.
 
 use crate::param::{Param, ParamError};
+use crate::preset::PresetIoError;
 use stave_core::diagnostics::Severity;
 use stave_core::Event;
+use std::path::Path;
 
 /// The fixed shape an instance was set up with.
 #[derive(Copy, Clone, Debug, PartialEq, serde::Serialize)]
@@ -123,6 +125,32 @@ pub trait Instance {
         Err(StateError::Unsupported)
     }
 
+    /// The controller's own state, apart from the component's (VST3
+    /// `IEditController::getState`): a preset's `Cont` chunk.
+    fn save_controller_state(&mut self) -> Result<Vec<u8>, StateError> {
+        Err(StateError::Unsupported)
+    }
+
+    fn load_controller_state(&mut self, _bytes: &[u8]) -> Result<(), StateError> {
+        Err(StateError::Unsupported)
+    }
+
+    /// The VST3 class id a preset of this instance carries and is
+    /// checked against.
+    fn preset_class(&self) -> Option<stave_preset::ClassId> {
+        None
+    }
+
+    /// Save a `.vstpreset` ([`crate::preset::save`]).
+    fn save_preset(&mut self, path: &Path) -> Result<(), PresetIoError> {
+        crate::preset::save(self, path)
+    }
+
+    /// Load a `.vstpreset`, `.fxp` or `.fxb` ([`crate::preset::load`]).
+    fn load_preset(&mut self, path: &Path) -> Result<(), PresetIoError> {
+        crate::preset::load(self, path)
+    }
+
     fn taps(&self) -> Vec<TapReading> {
         Vec::new()
     }
@@ -187,6 +215,15 @@ impl<T: Instance + ?Sized> Instance for Box<T> {
     }
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), StateError> {
         (**self).load_state(bytes)
+    }
+    fn save_controller_state(&mut self) -> Result<Vec<u8>, StateError> {
+        (**self).save_controller_state()
+    }
+    fn load_controller_state(&mut self, bytes: &[u8]) -> Result<(), StateError> {
+        (**self).load_controller_state(bytes)
+    }
+    fn preset_class(&self) -> Option<stave_preset::ClassId> {
+        (**self).preset_class()
     }
     fn taps(&self) -> Vec<TapReading> {
         (**self).taps()

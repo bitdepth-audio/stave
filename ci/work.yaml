@@ -52,7 +52,10 @@ instances:
     # GitHub's API (rulesets, runs), the live site and shop that threads
     # check against production, and the gateway the coding harness reaches
     # OpenAI through (ab.chatgpt.com, refused on 2026-12-31, m-01a2c9ce).
-    # scripts/tests/test_egress.py and test_work_egress.py.
+    # And stave-plugins' scripts/prepare.sh, which building Splinter and the
+    # host pass's linux.sh need: pip's index and wheels, Splinter's sources
+    # (raw.githubusercontent.com); pypi.org was refused on 2027-01-02,
+    # m-01a2d69c. scripts/tests/test_egress.py and test_work_egress.py.
     egress:
       declared:
         hosts:
@@ -67,6 +70,9 @@ instances:
           - bitdepth.audio
           - shop.bitdepth.audio
           - ab.chatgpt.com
+          - pypi.org
+          - files.pythonhosted.org
+          - raw.githubusercontent.com
 steps:
   checkout:
     instance: worker
@@ -169,6 +175,8 @@ steps:
         CI_TOOLS: /src/stave/target/ci-tools
         CARGO_HOME: /src/stave/target/cargo-home
         CARGO_TARGET_DIR: /src/stave/target
+        CHECKS_TARGET: /src/stave/target/checks
+        CHECKS_PRUNE: "1"
         CARGO_BUILD_JOBS: "2"
         CARGO_PROFILE_DEV_DEBUG: "0"
         RUST_TEST_THREADS: "1"
@@ -184,6 +192,14 @@ steps:
             base=$(git merge-base HEAD refs/remotes/origin/main)
             printf 'checks-revision=%s\n' "$(git rev-parse HEAD)" >> "$CTRL_OUTPUT"
             cargo fmt --all --check
+            # The work step's builds are the image's cargo, which nothing
+            # below uses: with checks.sh's two toolchains on top they
+            # overran the 16 GiB disk (work-c153e2b6). The tools, the
+            # crates and a checks.sh run from the work step are kept.
+            if [ -d "$CARGO_TARGET_DIR" ]; then
+              find "$CARGO_TARGET_DIR" -mindepth 1 -maxdepth 1 ! -name ci-tools \
+                ! -name cargo-home ! -name checks -exec rm -rf {} +
+            fi
             bash ci/checks.sh
             # Only workspace members can be tested with -p: a change under
             # an excluded crate (tools/bloom-web) is left to the gate.
@@ -200,5 +216,6 @@ steps:
               packages="$packages -p $name"
             done
             if [ -n "$packages" ]; then
-              bash ci/tools.sh run cargo test --locked $packages
+              # In checks.sh's directory: linux-build built these tests.
+              CARGO_TARGET_DIR=$CHECKS_TARGET bash ci/tools.sh run cargo test --locked $packages
             fi

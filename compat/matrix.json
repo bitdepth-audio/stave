@@ -1,6 +1,38 @@
 {
  "cells": [
   {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/aeolian/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "aeolian",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/aeolian/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "aeolian",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
    "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/aeolian/diff.json",
@@ -31,6 +63,38 @@
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/alnico/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "alnico",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/alnico/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "alnico",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
   },
   {
    "date": "2026-12-29",
@@ -67,6 +131,38 @@
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/anvil/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "anvil",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/anvil/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "anvil",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
    "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/anvil/diff.json",
@@ -97,6 +193,38 @@
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/ballast/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "ballast",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/ballast/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "ballast",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
   },
   {
    "date": "2026-12-29",
@@ -131,6 +259,38 @@
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/chime/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "chime",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/chime/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "chime",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
    "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/chime/diff.json",
@@ -161,6 +321,38 @@
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/contour/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "contour",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/contour/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "contour",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
   },
   {
    "date": "2026-12-29",
@@ -195,6 +387,38 @@
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/dynamo/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "dynamo",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/dynamo/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "dynamo",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
    "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/dynamo/diff.json",
@@ -225,6 +449,38 @@
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/eddy/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "eddy",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/eddy/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "eddy",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
   },
   {
    "date": "2026-12-29",
@@ -259,6 +515,38 @@
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/engram/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "engram",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/engram/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "engram",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
    "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/engram/diff.json",
@@ -289,6 +577,38 @@
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/forge/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "forge",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/forge/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "forge",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
   },
   {
    "date": "2026-12-29",
@@ -323,6 +643,38 @@
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/fracture/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "fracture",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/fracture/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "fracture",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
    "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/fracture/diff.json",
@@ -353,6 +705,38 @@
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/halo/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "halo",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/halo/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "halo",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
   },
   {
    "date": "2026-12-29",
@@ -387,6 +771,38 @@
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/heirloom/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "heirloom",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/heirloom/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "heirloom",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
    "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/heirloom/diff.json",
@@ -417,6 +833,38 @@
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/lodestone/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "lodestone",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/lodestone/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "lodestone",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
   },
   {
    "date": "2026-12-29",
@@ -451,6 +899,38 @@
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/lucid/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "lucid",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/lucid/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "lucid",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
    "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/lucid/diff.json",
@@ -481,6 +961,38 @@
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/meridian/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "meridian",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/meridian/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "meridian",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
   },
   {
    "date": "2026-12-29",
@@ -515,6 +1027,38 @@
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/multiband-comp/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "multiband-comp",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/multiband-comp/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "multiband-comp",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
    "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/multiband-comp/diff.json",
@@ -545,6 +1089,38 @@
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/opal/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "opal",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/opal/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "opal",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
   },
   {
    "date": "2026-12-29",
@@ -579,6 +1155,38 @@
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/replica/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "replica",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/replica/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "replica",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
    "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/replica/diff.json",
@@ -609,6 +1217,38 @@
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/revenant/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "revenant",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/revenant/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "revenant",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
   },
   {
    "date": "2026-12-29",
@@ -643,6 +1283,38 @@
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/ribbon/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "ribbon",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/ribbon/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "ribbon",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
    "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/ribbon/diff.json",
@@ -673,6 +1345,38 @@
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/saga/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "saga",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/saga/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "saga",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
   },
   {
    "date": "2026-12-29",
@@ -707,6 +1411,38 @@
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/shiver/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "shiver",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/shiver/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "shiver",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
    "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/shiver/diff.json",
@@ -737,6 +1473,38 @@
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/smear/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "smear",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/smear/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "smear",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
   },
   {
    "date": "2026-12-29",
@@ -775,6 +1543,38 @@
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/splinter/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "splinter",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/splinter/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "splinter",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
    "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/splinter/diff.json",
@@ -805,6 +1605,38 @@
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/strata/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "strata",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/strata/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "strata",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
   },
   {
    "date": "2026-12-29",
@@ -839,6 +1671,38 @@
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/streak/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "streak",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/streak/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "streak",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
    "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/streak/diff.json",
@@ -869,6 +1733,38 @@
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/timber/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "timber",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/timber/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "timber",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
   },
   {
    "date": "2026-12-29",
@@ -903,6 +1799,38 @@
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/tolex/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "tolex",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/tolex/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "tolex",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
    "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/tolex/diff.json",
@@ -933,6 +1861,38 @@
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/undertow/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "undertow",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/undertow/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "undertow",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
   },
   {
    "date": "2026-12-29",
@@ -969,6 +1929,38 @@
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/vault/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "vault",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/vault/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "vault",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
    "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/vault/diff.json",
@@ -999,6 +1991,38 @@
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
    "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/clap/worldline/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "clap",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "worldline",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
+  },
+  {
+   "date": "2027-01-02",
+   "evidence": [
+    "evidence/bloom/linux/vst3/worldline/host.log"
+   ],
+   "failed_step": "editor",
+   "format": "vst3",
+   "host": "bloom",
+   "host_version": "0.0.1 (stave cf3cca64)",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "worldline",
+   "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+   "result": "fail",
+   "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6"
   },
   {
    "date": "2026-12-29",

@@ -12,7 +12,7 @@
 #                (keychain.sh); deleted at exit, pass or fail
 #   3. plugins   signed (hardened runtime, secure timestamp), notarized
 #                as one zip, each stapled
-#   4. app       the stapled VST3 and CLAP plugins copied into
+#   4. app       the stapled VST3 and CLAP plugins, and the presets, copied into
 #                Contents/Resources/Plugins, bloom-mcp then the app signed
 #                (scripts/ship/Bloom.entitlements), notarized, stapled
 #   5. dmg       Bloom-<version>.dmg (bloom-dmg.sh) signed, notarized, stapled
@@ -92,7 +92,7 @@ submit "$WORK/plugins.zip"
 for b in "${bundles[@]}"; do run xcrun stapler staple "$b"; done
 
 note "4. app"
-for kind in VST3 CLAP; do
+for kind in VST3 CLAP Presets; do
   run rm -rf "$APP/Contents/Resources/Plugins/$kind"
   run mkdir -p "$APP/Contents/Resources/Plugins/$kind"
   for b in "$BUILT/$kind"/*; do

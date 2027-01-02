@@ -12,6 +12,7 @@ description = "CLAP audio plugin backend for the stave framework"
 stave-core.workspace = true
 stave-clap-sys.workspace = true
 stave-face.workspace = true
+stave-preset = { path = "../stave-preset" }
 
 # Faces show in an NSView; elsewhere a plugin has no GUI (yet).
 # The face's platform shell.

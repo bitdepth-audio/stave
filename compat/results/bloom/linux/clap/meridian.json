@@ -1,0 +1,109 @@
+{
+ "attempts": [
+  {
+   "result": "fail",
+   "steps": [
+    {
+     "message": "meridian (CLAP)",
+     "ms": 203,
+     "result": "pass",
+     "step": "scan"
+    },
+    {
+     "message": "insert 4 on track 3, 12 params",
+     "ms": 102,
+     "result": "pass",
+     "step": "instantiate"
+    },
+    {
+     "message": "Bloom embeds no plugin editors on Linux yet (bitdepth-editor: \"embedding a plugin editor is not supported on this platform\")",
+     "ms": 0,
+     "result": "fail",
+     "step": "editor"
+    },
+    {
+     "message": "",
+     "ms": 0,
+     "result": "skipped",
+     "step": "automate"
+    },
+    {
+     "message": "",
+     "ms": 0,
+     "result": "skipped",
+     "step": "state"
+    },
+    {
+     "message": "",
+     "ms": 0,
+     "result": "skipped",
+     "step": "bounce"
+    },
+    {
+     "message": "",
+     "ms": 0,
+     "result": "skipped",
+     "step": "unload"
+    }
+   ]
+  }
+ ],
+ "date": "2027-01-02",
+ "evidence": [
+  "evidence/bloom/linux/clap/meridian/host.log"
+ ],
+ "format": "clap",
+ "host": "bloom",
+ "host_version": "0.0.1 (stave cf3cca64)",
+ "os": "linux",
+ "os_version": "Ubuntu 24.04.5 LTS",
+ "plugin": "meridian",
+ "plugin_version": "cb77be28e41a7cf7cd75174b21e8a03caa615e16",
+ "result": "fail",
+ "run": "ctrl:run/01a2d5ed-5a0a-7180-91cf-d2e113803cb6",
+ "schema": 1,
+ "steps": [
+  {
+   "message": "meridian (CLAP)",
+   "ms": 203,
+   "result": "pass",
+   "step": "scan"
+  },
+  {
+   "message": "insert 4 on track 3, 12 params",
+   "ms": 100,
+   "result": "pass",
+   "step": "instantiate"
+  },
+  {
+   "message": "Bloom embeds no plugin editors on Linux yet (bitdepth-editor: \"embedding a plugin editor is not supported on this platform\")",
+   "ms": 0,
+   "result": "fail",
+   "step": "editor"
+  },
+  {
+   "message": "",
+   "ms": 0,
+   "result": "skipped",
+   "step": "automate"
+  },
+  {
+   "message": "",
+   "ms": 0,
+   "result": "skipped",
+   "step": "state"
+  },
+  {
+   "message": "",
+   "ms": 0,
+   "result": "skipped",
+   "step": "bounce"
+  },
+  {
+   "message": "",
+   "ms": 0,
+   "result": "skipped",
+   "step": "unload"
+  }
+ ]
+}

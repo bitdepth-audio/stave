@@ -503,6 +503,7 @@ impl Studio {
         // Open and close plugins to match the session; off the main thread
         // that waits for the next poll there.
         let mut fresh = HashMap::new();
+        let mut placed = false;
         let block = self.rig.as_ref().map(Rig::block);
         match (self.plugins.get(), block) {
             (Some(host), Some((rate, max))) => {
@@ -526,6 +527,7 @@ impl Studio {
                 }
                 fresh = host.sync(&self.session.tracks, &self.catalog, rate, max, &mut errors);
                 host.ara.settle();
+                placed = crate::plugins::place_automation(&mut self.session.tracks, &host.labels());
                 if let Some(e) = errors.pop() {
                     self.notices
                         .fail(Domain::Plugin, format!("could not load a plugin: {e}"));
@@ -533,6 +535,10 @@ impl Studio {
                 self.dirty.clear(DirtyFlags::PLUGINS);
             }
             _ => self.dirty.mark(DirtyFlags::PLUGINS),
+        }
+        if placed {
+            // The next save keeps the placed lanes by index.
+            self.save();
         }
         let live_mpe = self.live_mpe();
         if let (Some(host), Some((rate, _))) = (self.plugins.get(), block) {

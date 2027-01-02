@@ -460,7 +460,7 @@ pub const fn build_processor_vtbl<P: Vst3Export>() -> IAudioProcessorVtbl {
         can_process_sample_size: ap_can_process_sample_size,
         get_latency_samples: ap_get_latency_samples::<P>,
         setup_processing: ap_setup_processing::<P>,
-        set_processing: ap_set_processing,
+        set_processing: ap_set_processing::<P>,
         process: ap_process::<P>,
         get_tail_samples: ap_get_tail_samples::<P>,
     }

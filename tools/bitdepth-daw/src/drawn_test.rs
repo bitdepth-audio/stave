@@ -175,6 +175,7 @@ fn insert(uid: u32, name: &str, bypass: bool) -> Insert {
         bypass,
         state: Default::default(),
         values: Default::default(),
+        automation: Default::default(),
         mpe_bend: crate::session::MPE_BEND,
     }
 }

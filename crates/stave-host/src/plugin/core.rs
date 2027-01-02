@@ -123,6 +123,46 @@ impl Vst3Core {
         }
     }
 
+    /// The edit controller's state (`IEditController::getState`).
+    pub fn save_controller_state(&self) -> Result<Vec<u8>, StateError> {
+        let Some(ctrl) = self.controller.as_ref() else {
+            return Err(StateError::Unsupported);
+        };
+        let s = StreamHandle::new(Vec::new());
+        let c = ctrl.com();
+        // SAFETY: the live controller's own method, called on its control thread.
+        match unsafe { (c.vtbl().get_state)(c.as_ptr(), s.as_funknown()) } {
+            K_RESULT_OK if s.overflowed() => Err(StateError::Refused {
+                call: "IEditController::getState",
+                result: K_OUT_OF_MEMORY,
+            }),
+            K_RESULT_OK => Ok(s.bytes()),
+            result => Err(StateError::Refused {
+                call: "IEditController::getState",
+                result,
+            }),
+        }
+    }
+
+    /// Restore the edit controller's state (`IEditController::setState`).
+    pub fn load_controller_state(&self, bytes: &[u8]) -> Result<(), StateError> {
+        let Some(ctrl) = self.controller.as_ref() else {
+            return Err(StateError::Unsupported);
+        };
+        let s = StreamHandle::new(bytes.to_vec());
+        let c = ctrl.com();
+        // SAFETY: the live controller's own method, called on its control thread.
+        let result = unsafe { (c.vtbl().set_state)(c.as_ptr(), s.as_funknown()) };
+        if result == K_RESULT_OK {
+            Ok(())
+        } else {
+            Err(StateError::Refused {
+                call: "IEditController::setState",
+                result,
+            })
+        }
+    }
+
     /// Session-load semantics: the component takes the bytes, then a
     /// separate controller is told (`setComponentState`) so its values
     /// follow the DSP's.

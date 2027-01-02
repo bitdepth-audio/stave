@@ -214,4 +214,10 @@ impl Processor for ClapProcessor {
         let n = block_length(inputs, outputs, l.inputs, l.outputs, l.max_block);
         self.run_block(inputs, outputs, 0, n, cx);
     }
+
+    /// `clap_plugin.reset`: an audio-thread call while processing.
+    fn reset(&mut self) {
+        let _audio = AudioScope::enter();
+        self.processor.reset();
+    }
 }

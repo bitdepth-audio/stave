@@ -42,6 +42,13 @@ impl Delay {
         self.delay = delay.min(self.mask);
     }
 
+    /// Forget everything written: the line reads as silence again. Never
+    /// allocates.
+    pub fn clear(&mut self) {
+        self.buf.fill(0.0);
+        self.write = 0;
+    }
+
     /// Delay `inputs` into `outputs` for `frames` samples. Missing inputs
     /// read as silence; outputs beyond the line count are zeroed.
     pub fn run(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], frames: usize) {

@@ -20,15 +20,16 @@
 //! [`map`] reads only the project's audio files; [`write_file`] writes the
 //! archive. Both run off the audio thread, on a session snapshot.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
 use bitdepth_plugins::{Format, PluginId, PluginInfo};
 
 use super::Document;
-use crate::automation::{self, Param};
+use crate::automation::{self, Bp, Param};
 use crate::note_expr::NoteExprKind;
+use crate::plugins::AllLabels;
 use crate::projects::import_report::ImportReport;
 use crate::session::{Clip, ExprKind, Insert, Kind, Session, Track};
 
@@ -142,6 +143,10 @@ struct Exporter<'a> {
     session: &'a Session,
     dir: &'a Path,
     catalog: &'a [PluginInfo],
+    /// Loaded plugins' parameters, to name an automated one by its id.
+    labels: &'a AllLabels,
+    /// The plugin parameters written, by their DAWproject id.
+    params: HashSet<String>,
     report: ImportReport,
     media: Vec<(String, Vec<u8>)>,
     /// Audio already embedded: (project file, archive path, channels, rate, seconds).
@@ -151,12 +156,22 @@ struct Exporter<'a> {
 
 /// Map `session` (its project folder `dir`, whose audio it embeds) onto
 /// a DAWproject document titled `title`. `catalog` tells plugins' formats
-/// and kinds. Nothing in the session is left out without a report line.
-pub fn map(session: &Session, dir: &Path, title: &str, catalog: &[PluginInfo]) -> Exported {
+/// and kinds; `labels`, the loaded plugins' parameter ids, which name
+/// their automation. Nothing in the session is left out without a report
+/// line.
+pub fn map(
+    session: &Session,
+    dir: &Path,
+    title: &str,
+    catalog: &[PluginInfo],
+    labels: &AllLabels,
+) -> Exported {
     let mut ex = Exporter {
         session,
         dir,
         catalog,
+        labels,
+        params: HashSet::new(),
         report: ImportReport::default(),
         media: Vec::new(),
         audio: Vec::new(),
@@ -521,18 +536,30 @@ impl Exporter<'_> {
             .a("loaded", true)
             .a("name", &insert.name)
             .a("id", format!("device-{}", insert.uid));
-        if !insert.values.is_empty() {
+        // Each parameter with a manual value or automation (automation
+        // names it by the plugin's own id). Only a manual value is written
+        // as one: an automated parameter's envelope sets it.
+        let mut listed: BTreeMap<u32, Option<f64>> =
+            insert.automation.keys().map(|&pid| (pid, None)).collect();
+        for e in &t.automation {
+            if let Param::Plugin { insert: uid, index } = e.param {
+                if let (true, Some(pid)) = (uid == insert.uid, self.param_id(uid, index)) {
+                    listed.insert(pid, None);
+                }
+            }
+        }
+        listed.extend(insert.values.iter().map(|(&pid, &v)| (pid, Some(v))));
+        if !listed.is_empty() {
             let mut params = El::new("Parameters");
-            for (&pid, &v) in &insert.values {
-                params = params.child(
-                    El::new("RealParameter")
-                        .a("parameterID", pid)
-                        .a("unit", "normalized")
-                        .a("value", v)
-                        .a("min", 0)
-                        .a("max", 1)
-                        .a("id", format!("param-{}-{pid}", insert.uid)),
-                );
+            for (&pid, &v) in &listed {
+                self.params.insert(param_id(insert.uid, pid));
+                let mut p = El::new("RealParameter")
+                    .a("parameterID", pid)
+                    .a("unit", "normalized");
+                if let Some(v) = v {
+                    p = p.a("value", v);
+                }
+                params = params.child(p.a("min", 0).a("max", 1).a("id", param_id(insert.uid, pid)));
             }
             el = el.child(params);
         }
@@ -582,6 +609,11 @@ impl Exporter<'_> {
         }
         for e in &t.automation {
             if let Some(points) = self.envelope(t, e, &who) {
+                lane = lane.child(points);
+            }
+        }
+        for ins in &t.inserts {
+            for points in self.waiting(ins) {
                 lane = lane.child(points);
             }
         }
@@ -789,15 +821,22 @@ impl Exporter<'_> {
                 )
             }
             Param::Plugin { insert, index } => {
-                let name = t
-                    .inserts
-                    .iter()
-                    .find(|i| i.uid == insert)
-                    .map_or("a removed plugin", |i| i.name.as_str());
-                self.report.add(format!(
-                    "{who}: automation of plugin ‘{name}’ parameter {index} was not exported (Bloom names it by position, which only the loaded plugin can turn into its id)."
-                ));
-                return None;
+                let target = self
+                    .param_id(insert, index)
+                    .map(|pid| param_id(insert, pid))
+                    .filter(|id| self.params.contains(id));
+                let Some(target) = target else {
+                    let name = t
+                        .inserts
+                        .iter()
+                        .find(|i| i.uid == insert)
+                        .map_or("a removed plugin", |i| i.name.as_str());
+                    self.report.add(format!(
+                        "{who}: automation of plugin ‘{name}’ parameter {index} was not exported (the plugin is not loaded, so Bloom cannot name the parameter by its id)."
+                    ));
+                    return None;
+                };
+                (target, "normalized", Box::new(f64::from))
             }
         };
         let what = match e.param {
@@ -809,6 +848,19 @@ impl Exporter<'_> {
                     .find(|x| x.id == r)
                     .map_or("", |x| x.name.as_str())
             ),
+            Param::Plugin { insert, index } => {
+                let name = t
+                    .inserts
+                    .iter()
+                    .find(|i| i.uid == insert)
+                    .map_or("", |i| i.name.as_str());
+                let param = self
+                    .labels
+                    .get(&insert)
+                    .and_then(|l| l.params.get(index as usize))
+                    .map_or_else(|| format!("parameter {}", index + 1), |p| format!("‘{p}’"));
+                format!("plugin ‘{name}’ {param}")
+            }
             other => other.label(&[]).to_lowercase(),
         };
         if e.points.iter().any(|p| p.curve != 0.0) {
@@ -821,11 +873,28 @@ impl Exporter<'_> {
                 "{who}: its {what} automation was switched off by a manual change; it was exported switched on."
             ));
         }
+        Some(self.points(target, unit, &e.points, &*value))
+    }
+
+    /// Automation still waiting on insert `ins` for its plugin (see
+    /// `Insert::automation`): already named by the plugin's own ids.
+    fn waiting(&mut self, ins: &Insert) -> Vec<El> {
+        let mut out = Vec::new();
+        for (&pid, bps) in &ins.automation {
+            let id = param_id(ins.uid, pid);
+            if self.params.contains(&id) {
+                out.push(self.points(id, "normalized", bps, &f64::from));
+            }
+        }
+        out
+    }
+
+    fn points(&mut self, target: String, unit: &str, bps: &[Bp], value: &dyn Fn(f32) -> f64) -> El {
         let mut points = El::new("Points")
             .a("unit", unit)
             .a("id", self.id("points"))
             .child(El::new("Target").a("parameter", target));
-        for p in &e.points {
+        for p in bps {
             points = points.child(
                 El::new("RealPoint")
                     .a("time", p.beat)
@@ -833,8 +902,22 @@ impl Exporter<'_> {
                     .a("interpolation", "linear"),
             );
         }
-        Some(points)
+        points
     }
+
+    /// Parameter `index` of loaded insert `uid`: the plugin's own id.
+    fn param_id(&self, uid: u32, index: u32) -> Option<u32> {
+        self.labels
+            .get(&uid)?
+            .param_ids
+            .get(index as usize)
+            .copied()
+    }
+}
+
+/// A plugin parameter's DAWproject id: insert `uid`, the plugin's own `pid`.
+fn param_id(uid: u32, pid: u32) -> String {
+    format!("param-{uid}-{pid}")
 }
 
 /// An audio file's channels, rate and length in seconds: from a WAV's
@@ -895,9 +978,10 @@ pub fn write_file(
     dir: &Path,
     file: &Path,
     catalog: &[PluginInfo],
+    labels: &AllLabels,
 ) -> Result<ImportReport, String> {
     let title = crate::projects::name(dir);
-    let exported = map(session, dir, &title, catalog);
+    let exported = map(session, dir, &title, catalog, labels);
     if let Some(parent) = file.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("could not make {}: {e}", parent.display()))?;
@@ -1017,6 +1101,7 @@ mod tests {
                 bypass: true,
                 state: b"component state".to_vec().into(),
                 values: BTreeMap::from([(7, 0.25), (1001, 0.75)]),
+                automation: Default::default(),
                 mpe_bend: crate::session::MPE_BEND,
             },
             Insert {
@@ -1028,6 +1113,7 @@ mod tests {
                 bypass: false,
                 state: b"clap state".to_vec().into(),
                 values: BTreeMap::new(),
+                automation: Default::default(),
                 mpe_bend: crate::session::MPE_BEND,
             },
         ];
@@ -1236,7 +1322,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let before = session(&dir);
         let file = root.join("Exports").join("Song.dawproject");
-        let exported = write_file(&before, &dir, &file, &catalog()).unwrap();
+        let exported = write_file(&before, &dir, &file, &catalog(), &AllLabels::new()).unwrap();
         let (back, imported) =
             super::super::import::write_project(&file, &root.join("Projects"), &catalog(), RATE)
                 .unwrap();
@@ -1269,7 +1355,7 @@ mod tests {
         let dir = root.join("Night & Day");
         std::fs::create_dir_all(&dir).unwrap();
         let file = root.join("Night.dawproject");
-        write_file(&session(&dir), &dir, &file, &catalog()).unwrap();
+        write_file(&session(&dir), &dir, &file, &catalog(), &AllLabels::new()).unwrap();
         let doc = super::super::read(&file).unwrap();
         let mut names: Vec<&str> = doc.media.iter().map(|(n, _)| n.as_str()).collect();
         names.sort_unstable();
@@ -1309,6 +1395,66 @@ mod tests {
         assert!(!root.join("Night.dawproject.partial").exists());
     }
 
+    /// A loaded plugin's automation goes out by the plugin's own parameter
+    /// id, as does automation still waiting for its plugin; it comes back
+    /// waiting on the insert by that id.
+    #[test]
+    fn plugin_automation_goes_by_the_plugins_parameter_id_and_comes_back() {
+        let root = crate::projects::scratch("dawproject-plugin-automation");
+        let dir = root.join("Song");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut before = session(&dir);
+        let keys = before.tracks.iter_mut().find(|t| t.name == "Keys").unwrap();
+        keys.automation.push(envelope(
+            Param::Plugin {
+                insert: 10,
+                index: 1,
+            },
+            &[(0.0, 0.2), (8.0, 0.6)],
+        ));
+        keys.inserts[0].automation = BTreeMap::from([(
+            42,
+            vec![Bp {
+                beat: 2.0,
+                value: 0.9,
+                curve: 0.0,
+            }],
+        )]);
+        let labels = AllLabels::from([(
+            10,
+            std::sync::Arc::new(crate::plugins::Labels {
+                params: vec!["Cutoff".into(), "Drive".into()],
+                param_ids: vec![7, 1001],
+                ..Default::default()
+            }),
+        )]);
+        let file = root.join("Exports").join("Song.dawproject");
+        let exported = write_file(&before, &dir, &file, &catalog(), &labels).unwrap();
+        assert!(exported.items.is_empty(), "{exported:?}");
+        let (back, _) =
+            super::super::import::write_project(&file, &root.join("Projects"), &catalog(), RATE)
+                .unwrap();
+        let after = crate::projects::read(&back).unwrap();
+        let keys = after.tracks.iter().find(|t| t.name == "Keys").unwrap();
+        let bp = |beat, value| Bp {
+            beat,
+            value,
+            curve: 0.0,
+        };
+        assert_eq!(
+            keys.inserts[0].automation,
+            BTreeMap::from([
+                (42, vec![bp(2.0, 0.9)]),
+                (1001, vec![bp(0.0, 0.2), bp(8.0, 0.6)]),
+            ])
+        );
+        assert_eq!(
+            keys.inserts[0].values,
+            BTreeMap::from([(7, 0.25), (1001, 0.75)]),
+            "manual values stay; an automated one gains none"
+        );
+    }
+
     /// What DAWproject cannot carry is listed, never dropped silently.
     #[test]
     fn what_does_not_map_is_reported() {
@@ -1343,7 +1489,7 @@ mod tests {
         keys.clips = clips.into();
         keys.inserts[0].plugin = "/VST3/Other.vst3".into();
         keys.output = Some("Out 3".into());
-        let text = map(&s, &dir, "Song", &[]).report.text();
+        let text = map(&s, &dir, "Song", &[], &AllLabels::new()).report.text();
         for line in [
             "Track ‘Tone’: the curved segments of its volume automation were exported straight.",
             "Track ‘Tone’: automation of plugin ‘a removed plugin’ parameter 3 was not exported",

@@ -52,6 +52,14 @@ pub trait Processor: Send {
         false
     }
 
+    /// Return to the state a freshly prepared processor starts in (voices,
+    /// delay lines, envelopes, modulation), keeping parameters and
+    /// latency, so the next block plays as if it were the first.
+    /// [`AudioEngine::reset`](crate::AudioEngine::reset) calls it before
+    /// an offline render, off the audio thread; it must not allocate. The
+    /// default does nothing (a processor with no state of its own).
+    fn reset(&mut self) {}
+
     /// Render one block.
     fn process(&mut self, cx: &mut ProcessContext);
 }

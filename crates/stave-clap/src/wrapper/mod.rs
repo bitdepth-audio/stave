@@ -60,6 +60,10 @@ pub trait ClapExport: Erased {
     /// The version hosts show: `INFO.version`, or the exporting crate's.
     const VERSION: &'static str = Self::INFO.version;
 
+    /// The component class id of this plugin's VST3 build, when it has
+    /// one, in the byte order preset files print (`canonical_tuid`).
+    const VST3_CLASS_ID: Option<[u8; 16]> = None;
+
     /// The plugin's face, if it has one.
     fn face(&self) -> Option<stave_face::Face> {
         None
@@ -90,6 +94,12 @@ impl<const N: usize> CText<N> {
 
     pub const fn as_ptr(&self) -> *const c_char {
         self.0.as_ptr().cast()
+    }
+
+    pub fn as_cstr(&self) -> &CStr {
+        // SAFETY: `new` leaves at least one trailing nul and none before
+        // the text's end.
+        unsafe { CStr::from_ptr(self.as_ptr()) }
     }
 }
 
@@ -172,6 +182,7 @@ mod host;
 mod main_thread;
 mod params;
 mod plugin;
+mod preset_discovery;
 mod process;
 mod state_ext;
 
@@ -186,6 +197,7 @@ use host::{
 use main_thread::MainThreadCell;
 use params::*;
 use plugin::*;
+use preset_discovery::*;
 use process::*;
 use state_ext::*;
 
@@ -211,6 +223,7 @@ pub(crate) struct Instance<P: ClapExport> {
     pub(crate) config: core::sync::atomic::AtomicUsize,
     params_vtable: sys::ClapPluginParams,
     state_vtable: sys::ClapPluginState,
+    preset_load_vtable: sys::ClapPluginPresetLoad,
     shared: SharedState,
     plugin: PluginCell<P>,
     /// Typed parameter table; host params served from here

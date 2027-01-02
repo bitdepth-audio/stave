@@ -31,6 +31,15 @@ pub trait Processor: Send {
     /// at their frames, and is valid for this call only.
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], cx: &Block<'_>);
 
+    /// Return to the state a fresh instance starts in (voices, delay
+    /// lines, LFOs, envelopes), keeping parameters, latency and
+    /// activation, so the next block plays as if it were the first: what
+    /// what a host calls before an offline export's first block. Each format's own
+    /// reset: CLAP `clap_plugin.reset`, VST3 a `setProcessing` off/on
+    /// cycle, Audio Unit `AudioUnitReset`, a stage's `reset`. The default
+    /// does nothing.
+    fn reset(&mut self) {}
+
     /// Send per-note expression to a plugin that takes only MIDI 1.0 as
     /// MPE, its zone set up by `mpe` (sent before the next event); `None`
     /// (the default) sends notes on their own channels and counts the
@@ -61,6 +70,9 @@ impl<P: Processor + ?Sized> Processor for Box<P> {
     }
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], cx: &Block<'_>) {
         (**self).process(inputs, outputs, cx)
+    }
+    fn reset(&mut self) {
+        (**self).reset()
     }
     fn set_mpe(&mut self, mpe: Option<stave_core::mpe::EncoderConfig>) {
         (**self).set_mpe(mpe)

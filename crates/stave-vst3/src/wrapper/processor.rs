@@ -58,8 +58,30 @@ pub(super) unsafe extern "C" fn ap_setup_processing<P: Vst3Export>(
     )
 }
 
-pub(super) unsafe extern "C" fn ap_set_processing(_this: *mut FUnknown, _state: TBool) -> Tresult {
-    K_RESULT_OK
+/// Switching processing on resets the plugin (`Plugin::reset`): a host
+/// cycles it off and on to flush voices, delay lines and modulation
+/// without reactivating (what CLAP's `reset` does). Real-time safe; a
+/// host overlapping it with `process` is refused.
+pub(super) unsafe extern "C" fn ap_set_processing<P: Vst3Export>(
+    this: *mut FUnknown,
+    state: TBool,
+) -> Tresult {
+    if state == 0 {
+        return K_RESULT_OK;
+    }
+    // SAFETY: host contract (see `crate::host`).
+    let inst = unsafe { parent_ref::<P>(this) };
+    inst.guard.run_realtime(
+        "setProcessing",
+        || K_INTERNAL_ERROR,
+        || match inst.plugin.claim() {
+            Some(mut proc) => {
+                proc.plugin.reset();
+                K_RESULT_OK
+            }
+            None => K_RESULT_FALSE,
+        },
+    )
 }
 
 pub(super) unsafe extern "C" fn ap_get_tail_samples<P: Vst3Export>(this: *mut FUnknown) -> u32 {

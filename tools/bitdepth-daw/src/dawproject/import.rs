@@ -116,7 +116,13 @@ enum Target {
     Mute(usize),
     Main(&'static str),
     Tempo,
-    Device { track: usize, what: String },
+    /// A device's parameter: `param` is its insert's uid and the plugin's
+    /// own parameter id, when the file names one.
+    Device {
+        track: usize,
+        what: String,
+        param: Option<(u32, u32)>,
+    },
 }
 
 /// A track as it is built: the Bloom track and what is resolved later.
@@ -703,8 +709,12 @@ impl<'a> Importer<'a> {
                         "plugin ‘{name}’ parameter ‘{}’",
                         p.attr("name").unwrap_or(pid)
                     );
+                    let param = p
+                        .attr("parameterID")
+                        .and_then(|v| v.parse::<u32>().ok())
+                        .map(|id| (uid, id));
                     self.targets
-                        .insert(pid.to_string(), Target::Device { track, what });
+                        .insert(pid.to_string(), Target::Device { track, what, param });
                 }
                 // Listed values apply on top of the state (they are what a
                 // state can lag); without a state they are all there is.
@@ -723,8 +733,14 @@ impl<'a> Importer<'a> {
         if let Some(enabled) = el.child("Enabled") {
             if let Some(eid) = enabled.attr("id") {
                 let what = format!("plugin ‘{name}’ on/off");
-                self.targets
-                    .insert(eid.to_string(), Target::Device { track, what });
+                self.targets.insert(
+                    eid.to_string(),
+                    Target::Device {
+                        track,
+                        what,
+                        param: None,
+                    },
+                );
             }
         }
         let found = self.find_plugin(format, class, &name, &vendor);
@@ -756,6 +772,7 @@ impl<'a> Importer<'a> {
             bypass: el.child("Enabled").and_then(|e| e.flag("value")) == Some(false),
             state: state.into(),
             values,
+            automation: Default::default(),
             mpe_bend: crate::session::MPE_BEND,
         })
     }
@@ -1425,6 +1442,9 @@ impl<'a> Importer<'a> {
         let pts = self.points(p, unit);
         let parameter = self.ids.get(param).copied();
         let points_unit = p.attr("unit").or(parameter.and_then(|e| e.attr("unit")));
+        // A plugin parameter waits on its insert, by the plugin's own id,
+        // until the loaded plugin says which lane that is.
+        let mut waiting = None;
         let (i, bloom, norm): (usize, Param, Norm) = match self.targets.get(param).cloned() {
             Some(Target::Volume(i)) => {
                 let unit = points_unit.map(str::to_string);
@@ -1476,9 +1496,25 @@ impl<'a> Importer<'a> {
                     .add("Tempo automation on a lane was not imported; Bloom plays one tempo.");
                 return;
             }
-            Some(Target::Device { track, what }) => {
+            Some(Target::Device {
+                track,
+                what,
+                param: Some((uid, id)),
+            }) => {
+                waiting = Some((uid, id, what));
+                let el = parameter.cloned().unwrap_or_default();
+                (
+                    track,
+                    Param::Plugin {
+                        insert: uid,
+                        index: 0,
+                    },
+                    Box::new(move |v| Some(normalize(v, &el) as f32)),
+                )
+            }
+            Some(Target::Device { track, what, .. }) => {
                 self.report.add(format!(
-                    "Track ‘{}’: automation of {what} was not imported (it names the parameter by an id only the loaded plugin can resolve).",
+                    "Track ‘{}’: automation of {what} was not imported (Bloom automates plugin parameters, not its on/off).",
                     self.tracks[track].track.name
                 ));
                 return;
@@ -1510,9 +1546,11 @@ impl<'a> Importer<'a> {
             }
         }
         if bps.len() > MAX_POINTS {
+            let what = waiting
+                .as_ref()
+                .map_or_else(|| bloom.label(&[]), |w| w.2.clone());
             self.report.add(format!(
-                "{who}: automation of {} has {} points; Bloom keeps the first {MAX_POINTS}.",
-                bloom.label(&[]),
+                "{who}: automation of {what} has {} points; Bloom keeps the first {MAX_POINTS}.",
                 bps.len()
             ));
             bps.truncate(MAX_POINTS);
@@ -1521,6 +1559,12 @@ impl<'a> Importer<'a> {
             return;
         }
         let t = &mut self.tracks[i].track;
+        if let Some((uid, id, _)) = waiting {
+            if let Some(ins) = t.inserts.iter_mut().find(|ins| ins.uid == uid) {
+                ins.automation.insert(id, bps);
+            }
+            return;
+        }
         t.envelope_mut(bloom).points = bps;
         if !t.lanes.contains(&bloom) {
             t.lanes.push(bloom);
@@ -2249,6 +2293,22 @@ mod tests {
             Some(&0.3),
             "listed values apply over the state"
         );
+        assert_eq!(
+            drum.automation,
+            BTreeMap::from([(
+                7,
+                vec![Bp {
+                    beat: 0.0,
+                    value: 0.1,
+                    curve: 0.0
+                }]
+            )]),
+            "plugin automation waits on its insert by parameterID"
+        );
+        assert!(kit
+            .automation
+            .iter()
+            .all(|e| !matches!(e.param, Param::Plugin { .. })));
         assert_eq!(lost.plugin, "dawproject:clap:com.example.lost");
         assert_eq!(lost.state.as_slice(), b"clap state");
         let mut ids: Vec<u32> = s
@@ -2272,7 +2332,6 @@ mod tests {
             "1 pre-fader and 1 post-fader send",
             "clip ‘Muted’ is switched off",
             "1 note on MIDI channels other than 1",
-            "automation of plugin ‘Drum Thing’ parameter ‘Cutoff’",
             "mute automation",
             "Automation of channelController on track ‘Loop’",
             "is time-stretched",
@@ -2281,6 +2340,7 @@ mod tests {
         ] {
             assert!(text.contains(line), "missing {line:?} in\n{text}");
         }
+        assert!(!text.contains("parameter ‘Cutoff’"), "{text}");
     }
 
     #[test]

@@ -180,6 +180,7 @@ mod tests {
             state: Default::default(),
             stereo_outputs: 1,
             values: Default::default(),
+            automation: Default::default(),
             mpe_bend: crate::session::MPE_BEND,
         };
         assert!(is_replica(&ins("/P/BitdepthReplica.clap"), &catalog));

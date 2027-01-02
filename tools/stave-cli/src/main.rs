@@ -5,6 +5,8 @@
 //! stave <command> …    the CLI layer (stave_tools::cli)
 //! stave mcp            the MCP layer on stdin/stdout (stave_tools::mcp)
 //! stave play …         the GUI layer: stave-play, beside this binary or on PATH
+//! stave preset save|load <plugin> <file>   a .vstpreset (load also reads .fxp/.fxb)
+//! stave presets export <plugin> <dir>   each program as <dir>/<Vendor>/<Plugin>/
 //! ```
 //!
 //! The voicing modules (null tests, blessed takes, program material) still
@@ -24,6 +26,18 @@ fn registry() -> stave_tools::Registry {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args
+        .first()
+        .is_some_and(|a| a == "preset" || a == "presets")
+    {
+        return match preset_command(&args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("stave {}: {e}", args[0]);
+                ExitCode::from(3)
+            }
+        };
+    }
     if args.first().map(String::as_str) == Some("play") {
         return match voicing::play(&args[1..]) {
             Ok(code) => code,
@@ -65,4 +79,37 @@ fn main() -> ExitCode {
     }
     let code = stave_tools::cli::run(&registry(), &args, &mut out, &mut std::io::stderr());
     ExitCode::from(code)
+}
+
+fn preset_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    use stave_host::{config::HostConfig, opened::Opened, preset};
+    use std::path::Path;
+    let open = |bundle: &str| Opened::open(Path::new(bundle), HostConfig::default());
+    match args {
+        [cmd, op, bundle, file] if cmd == "preset" && op == "save" => {
+            open(bundle)?.instance().save_preset(Path::new(file))?;
+            println!("saved {file}");
+        }
+        [cmd, op, bundle, file] if cmd == "preset" && op == "load" => {
+            open(bundle)?.instance().load_preset(Path::new(file))?;
+            println!("{file} loads into {bundle}");
+        }
+        [cmd, op, bundle, dir] if cmd == "presets" && op == "export" => {
+            let mut opened = open(bundle)?;
+            let (vendor, name) = (opened.vendor(), opened.name());
+            if vendor.is_empty() {
+                return Err(format!("{bundle} names no vendor to file its presets under").into());
+            }
+            for path in preset::export_programs(opened.instance(), Path::new(dir), &vendor, &name)?
+            {
+                println!("{}", path.display());
+            }
+        }
+        _ => {
+            return Err("usage: stave preset save|load <plugin> <file.vstpreset> | \
+                        stave presets export <plugin> <dir>"
+                .into())
+        }
+    }
+    Ok(())
 }

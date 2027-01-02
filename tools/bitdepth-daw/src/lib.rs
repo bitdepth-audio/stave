@@ -22,6 +22,8 @@ pub mod ara;
 pub mod arrange;
 pub mod audio_clip;
 pub mod automation;
+#[cfg(test)]
+mod automation_place_test;
 pub mod browser;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod bundled_plugins;
