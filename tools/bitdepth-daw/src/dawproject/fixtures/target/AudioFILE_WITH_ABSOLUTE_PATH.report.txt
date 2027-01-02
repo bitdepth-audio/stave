@@ -1,0 +1,3 @@
+Items to review after import
+
+- Audio file ‘/tmp/dawproject-ref/test-data/white-glasses.wav’ was not found; its clips are offline until you relink it.
