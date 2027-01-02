@@ -183,7 +183,7 @@ class Reaper:
 
 class Bloom:
     """Bloom (tools/bitdepth-daw) over its local API: `bitdepth open
-    --no-audio` (offline renders need no device), a fresh HOME whose
+    --no-audio` (an offline bounce needs no device), a fresh HOME whose
     ~/.clap or ~/.vst3 holds only the one plugin, and its own profile and
     project. Every step is asked for over HTTP and checked against what
     Bloom then reports (/api/state, /api/plugin, /api/ui).
