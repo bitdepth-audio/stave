@@ -26,6 +26,11 @@ they moved onto it (m-425f5986). A warm Cargo registry at /cache hid it
 until land-0f410db3's stave-gate-1 asked index.crates.io and was refused
 (m-01a2d70a, 2027-01-02). The stave-ci image now declares the session
 image's hosts.
+
+REAPER's download moved behind a redirect: www.reaper.fm/files/… now
+answers 302 to dlcf.reaper.fm, which no instance declared, so `ci/tools.sh
+install reaper` exited 22 with curl's 403 (m-9b3f88dd, 2027-01-02), and the
+host pass's `tools` step with it.
 """
 from pathlib import Path
 import re
@@ -36,6 +41,7 @@ TOOLS = ROOT / 'ci' / 'tools.sh'
 # Hosts a download from a host in ci/tools.sh is redirected to.
 REDIRECTS = {
     'github.com': {'release-assets.githubusercontent.com', 'objects.githubusercontent.com'},
+    'www.reaper.fm': {'dlcf.reaper.fm'},
 }
 
 

@@ -56,6 +56,7 @@ instances:
           - snapshot.ubuntu.com
           - static.rust-lang.org
           - www.reaper.fm
+          - dlcf.reaper.fm
           - pypi.org
           - files.pythonhosted.org
           - raw.githubusercontent.com

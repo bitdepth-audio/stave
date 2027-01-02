@@ -62,6 +62,7 @@ instances:
           - snapshot.ubuntu.com
           - static.rust-lang.org
           - www.reaper.fm
+          - dlcf.reaper.fm
           - github.com
           - codeload.github.com
           - objects.githubusercontent.com

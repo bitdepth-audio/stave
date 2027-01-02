@@ -33,7 +33,7 @@ instances:
     caches: none
     # ci/tools.sh's downloads: ALSA and REAPER's GTK debs
     # (snapshot.ubuntu.com), rustup and toolchains (static.rust-lang.org),
-    # REAPER (www.reaper.fm) and GitHub release assets (github.com redirects
+    # REAPER (www.reaper.fm, which redirects to dlcf.reaper.fm) and GitHub release assets (github.com redirects
     # them); and stave-plugins' scripts/prepare.sh, which linux.sh runs:
     # pip's index and wheels, Splinter's sources (raw.githubusercontent.com).
     # ctrl refuses any host an instance does not declare (m-01a2c96f);
@@ -47,6 +47,7 @@ instances:
           - snapshot.ubuntu.com
           - static.rust-lang.org
           - www.reaper.fm
+          - dlcf.reaper.fm
           - pypi.org
           - files.pythonhosted.org
           - raw.githubusercontent.com
