@@ -41,9 +41,11 @@ PREPARE_HOSTS = {'pypi.org', 'files.pythonhosted.org', 'raw.githubusercontent.co
 
 
 def preparers():
-    """The pipeline files with a step that runs stave-plugins' scripts/prepare.sh."""
+    """The pipeline files with a step that runs stave-plugins' scripts/prepare.sh
+    (ci/plugins.sh and the host pass's scripts/host-pass/linux.sh run it)."""
     return [p for p in sorted((ROOT / 'ci').rglob('*.yaml'))
-            if re.search(r'scripts/prepare\.sh|ci/plugins\.sh', p.read_text())]
+            if re.search(r'scripts/prepare\.sh|ci/plugins\.sh|scripts/host-pass/linux\.sh',
+                         p.read_text())]
 
 
 def installers():
@@ -93,7 +95,9 @@ class Egress(unittest.TestCase):
 
     def test_preparers_found(self):
         names = {str(p.relative_to(ROOT)) for p in preparers()}
-        self.assertTrue({'ci/land.yaml', 'ci/stave-plugins/land.yaml'} <= names, names)
+        self.assertTrue({'ci/land.yaml', 'ci/stave-plugins/land.yaml', 'ci/host-pass.yaml'} <= names,
+                        names)
+        self.assertIn('scripts/prepare.sh', (ROOT / 'scripts/host-pass/linux.sh').read_text())
 
     def test_every_preparer_declares_prepare_hosts(self):
         for path in preparers():
