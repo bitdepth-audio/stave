@@ -180,8 +180,11 @@ a recorded pass.
   pinned in ci/tools.sh) and ci/host-pass.yaml, whose Linux leg recorded
   the first matrix: 59 of 64 stave-plugins cells pass in REAPER 7.86 on
   Linux. The Bloom driver (over Bloom's local API) plays the same cases
-  on Linux; every Bloom Linux cell fails `editor`, since Bloom embeds no
-  plugin editors on Linux yet. Next: macOS (mini), REAPER and Bloom.
+  on Linux, Bloom's window under Xvfb opening each plugin's own editor in
+  its dock (bitdepth-editor's X11 surface on stave-host's main loop,
+  m-e76d1efd); the Bloom Linux row recorded before that fails `editor`
+  until the host pass records it again. Next: macOS (mini), REAPER and
+  Bloom.
 
 ### F-STANDALONE — Standalone application wrapper
 

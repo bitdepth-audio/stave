@@ -93,9 +93,10 @@ main, which lands through the gate. Today the leg plays two hosts
   `~/.clap` or `~/.vst3` holds only the one plugin, at 120 BPM as
   stave-host's reference and REAPER play; the bounce is the track's
   stem, 32-bit float.
-  Bloom embeds no plugin editors on Linux yet, so there it runs headless
-  and every cell fails `editor` with that reason; the host log keeps
-  what the later steps did.
+  On Linux its window is an X11 one under Xvfb (plugin editors are X11
+  windows), with the libraries `ci/tools.sh install bloom-window` adds to
+  the session image; the editor step opens the plugin's editor in the
+  dock and shrinks it back.
 
 A cell that fails is played once more, and both attempts are kept.
 `scripts/compat.py summary` lists the tallies and every cell that did
