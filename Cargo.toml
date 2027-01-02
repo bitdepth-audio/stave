@@ -17,6 +17,7 @@ members = [
     "crates/stave-clap",
     "crates/stave-clap-sys",
     "crates/stave-core",
+    "crates/stave-preset",
     "crates/stave-dsp",
     "crates/stave-face",
     "crates/stave-font",
