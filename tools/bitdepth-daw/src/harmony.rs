@@ -506,6 +506,7 @@ mod tests {
             start: 8.0,
             offset: 4.0,
             length: 16.0,
+            gain_db: 0.0,
             fade_in: 0.0,
             fade_out: 0.0,
             notes: notes.into(),
