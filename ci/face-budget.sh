@@ -13,7 +13,22 @@
 # candidate stays within the ratio of main; and the candidate with one extra
 # live-spectrum update per frame (STAVE_FRAME_BUDGET_INJECT_REGRESSION)
 # exceeds it, so a real regression is visible. Every sample is printed.
+#
+# The gate runs main's ci/land.yaml, so this comparison is first seen on
+# stave-gate-1 only once it is on main. Until its controls have passed
+# there, it only reports: the absolute 8 ms check (tests/frame_budget.rs)
+# still decides, now run alone, and FACE_BUDGET_ENFORCE=1 makes the ratio
+# the pass condition instead.
 set -euo pipefail
+
+if [[ ${FACE_BUDGET_ENFORCE:-} != 1 ]]; then
+  cargo test --locked --release -p stave-face --test frame_budget \
+    --target-dir "${CARGO_TARGET_DIR:-/cache/target/stave/face-budget}/candidate"
+  if ! FACE_BUDGET_ENFORCE=1 bash "${BASH_SOURCE[0]}"; then
+    echo 'FRAME_BUDGET observe-only: the ratio would have failed this landing (m-96fb69dd)'
+  fi
+  exit 0
+fi
 
 ratio_budget=${FACE_BUDGET_RATIO:-1.15}
 rounds=${FACE_BUDGET_ROUNDS:-6}

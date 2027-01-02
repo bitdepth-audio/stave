@@ -11,7 +11,12 @@ budget, with main/main and an injected regression as controls.
 """
 from pathlib import Path
 import importlib.util
+import os
 import re
+import shutil
+import subprocess
+import tempfile
+import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -52,6 +57,72 @@ def steps():
     return {k: '\n'.join(v) for k, v in out.items()}
 
 
+# A cargo that builds nothing: `--no-run` names a fake test binary per
+# target directory, and the absolute-budget run passes unless
+# FAKE_ABSOLUTE_FAILS. The binary prints the harness's summary line,
+# FAKE_MAIN_MS/FAKE_CANDIDATE_MS best ms, doubled by the injected regression
+# unless FAKE_INVISIBLE_REGRESSION.
+FAKE_CARGO = textwrap.dedent(r'''
+    #!/usr/bin/env bash
+    set -eu
+    args=" $* "
+    target=$(sed -n 's/.* --target-dir \([^ ]*\) .*/\1/p' <<<"$args")
+    echo "cargo$args" >> "$FAKE_LOG"
+    if [[ $args != *" --no-run "* ]]; then
+      [[ -z ${FAKE_ABSOLUTE_FAILS:-} ]] || { echo 'test result: FAILED'; exit 101; }
+      [[ -z ${STAVE_FRAME_BUDGET_REPORT_ONLY:-} ]] || { echo 'absolute run was report-only'; exit 1; }
+      echo 'test result: ok'; exit 0
+    fi
+    side=candidate; [[ $target == */main ]] && side=main
+    mkdir -p "$target"
+    printf '#!/usr/bin/env bash\nside=%s\n' "$side" > "$target/frame_budget"
+    cat >> "$target/frame_budget" <<'EOF'
+    ms=$FAKE_CANDIDATE_MS; [[ $side == main ]] && ms=$FAKE_MAIN_MS
+    if [[ -n ${STAVE_FRAME_BUDGET_INJECT_REGRESSION:-} && -z ${FAKE_INVISIBLE_REGRESSION:-} ]]; then
+      ms=$(python3 -c "print($ms * 2)")
+    fi
+    echo "2x Retina live spectrum: best $ms ms, median $ms ms CPU"
+    echo 'test result: ok'
+    EOF
+    chmod +x "$target/frame_budget"
+    if [[ $args == *" --message-format=json "* ]]; then
+      printf '{"reason":"compiler-artifact","executable":"%s","target":{"name":"frame_budget"}}\n' "$target/frame_budget"
+    fi
+    ''').lstrip()
+
+
+def gate_run(**env):
+    """ci/face-budget.sh in a scratch repo with the fake cargo: its exit code,
+    its output and the cargo calls it made."""
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        repo, bin_dir = tmp / 'repo', tmp / 'bin'
+        for rel in ('ci/face-budget.sh', 'ci/face_budget_verdict.py',
+                    'crates/stave-face/tests/frame_budget.rs'):
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / rel, repo / rel)
+        git = ['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t']
+        subprocess.run(git[:3] + ['init', '-q'], check=True)
+        subprocess.run(git + ['add', '.'], check=True)
+        subprocess.run(git + ['commit', '-qm', 'main'], check=True)
+        subprocess.run(git + ['update-ref', 'refs/remotes/origin/main', 'HEAD'], check=True)
+        bin_dir.mkdir()
+        (bin_dir / 'cargo').write_text(FAKE_CARGO)
+        (bin_dir / 'cargo').chmod(0o755)
+        log = tmp / 'cargo.log'
+        full_env = dict(os.environ, PATH=f'{bin_dir}:{os.environ["PATH"]}', FAKE_LOG=str(log),
+                        CARGO_TARGET_DIR=str(tmp / 'target'), TMPDIR=str(tmp),
+                        FAKE_MAIN_MS='4.0', FAKE_CANDIDATE_MS='4.0', FACE_BUDGET_ROUNDS='2')
+        full_env.pop('FACE_BUDGET_ENFORCE', None)
+        full_env.update(env)
+        done = subprocess.run(['bash', 'ci/face-budget.sh'], cwd=repo, env=full_env,
+                              capture_output=True, text=True)
+        calls = log.read_text().splitlines() if log.exists() else []
+        return done.returncode, done.stdout + done.stderr, calls
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def needs(body):
     m = re.search(r'^\s*needs: \[([^\]]*)\]', body, re.M)
     return [n.strip() for n in m.group(1).split(',')] if m else []
@@ -79,6 +150,50 @@ class Verdict(unittest.TestCase):
         lines = ['main-0 4.0 0', 'main-1 4.0 0'] * 3 + ['candidate 4.0 0'] * 5 + ['candidate 9.0 0']
         lines += ['injected-regression 8.0 0'] * 6
         self.assertEqual(failed(verdict.checks(verdict.parse(lines), 1.15)), [])
+
+
+class Observe(unittest.TestCase):
+    """Stage 1: the gate's steps come from main's ci/land.yaml, so the
+    comparison can only be seen on stave-gate-1 once it is on main. Until
+    its controls have passed there (FACE_BUDGET_ENFORCE=1 then), the 8 ms
+    check still decides and the comparison only reports."""
+
+    def test_the_absolute_budget_still_decides(self):
+        code, out, calls = gate_run(FAKE_ABSOLUTE_FAILS='1')
+        self.assertNotEqual(code, 0, out)
+        self.assertNotIn('--no-run', ' '.join(calls))
+
+    def test_a_failed_comparison_only_reports(self):
+        code, out, calls = gate_run(FAKE_CANDIDATE_MS='5.0')
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r'FRAME_BUDGET candidate/main: 5\.00 / 4\.00 ms = 1\.250 .*FAILED')
+        self.assertIn('FRAME_BUDGET observe-only', out)
+        self.assertTrue(any('--no-run' not in c for c in calls))
+
+    def test_every_run_and_ratio_is_printed(self):
+        code, out, _ = gate_run()
+        self.assertEqual(code, 0, out)
+        for name in ('main/main', 'candidate/main', 'injected-regression/candidate'):
+            self.assertRegex(out, rf'FRAME_BUDGET {name}: .* ok')
+        self.assertIn('FRAME_BUDGET candidate runs (best, median ms CPU): [(4.0, 4.0), (4.0, 4.0)]', out)
+
+
+class Enforce(unittest.TestCase):
+    def test_a_slower_candidate_fails(self):
+        code, out, calls = gate_run(FACE_BUDGET_ENFORCE='1', FAKE_CANDIDATE_MS='5.0')
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("candidate's frame costs more", out)
+        # The ratio replaces the absolute run.
+        self.assertTrue(all('--no-run' in c for c in calls), calls)
+
+    def test_an_invisible_regression_fails(self):
+        code, out, _ = gate_run(FACE_BUDGET_ENFORCE='1', FAKE_INVISIBLE_REGRESSION='1')
+        self.assertNotEqual(code, 0, out)
+        self.assertIn('cannot see a regression', out)
+
+    def test_unchanged_code_passes(self):
+        code, out, _ = gate_run(FACE_BUDGET_ENFORCE='1')
+        self.assertEqual(code, 0, out)
 
 
 class Gate(unittest.TestCase):

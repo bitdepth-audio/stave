@@ -340,10 +340,10 @@ fn steady_state_retina_spectrum_allocates_zero_mask_or_canvas_buffers_and_meets_
     // Budget, in an optimised build: the thread's CPU time, best of the 20
     // frames, because what else runs on the machine only ever adds to a
     // frame. 8 ms is a quarter of a 30 Hz frame on an x86 worker, where
-    // the frame measures ~4 ms alone. The landing gate does not use it
-    // (m-96fb69dd: it moved with the machine and with the steps beside
-    // it): ci/face-budget.sh sets REPORT_ONLY and holds these same samples
-    // to a ratio of main's, measured serially on the same instance.
+    // the frame measures ~4 ms alone. It moved with the machine and with
+    // the steps beside it (m-96fb69dd), so ci/face-budget.sh runs it alone
+    // and, once FACE_BUDGET_ENFORCE is set, replaces it: REPORT_ONLY, and
+    // these same samples held to a ratio of main's, measured serially.
     if !cfg!(debug_assertions) && std::env::var_os("STAVE_FRAME_BUDGET_REPORT_ONLY").is_none() {
         let budget_ms = 8.0;
         assert!(

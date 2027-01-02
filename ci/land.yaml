@@ -179,6 +179,8 @@ steps:
   # A face's main-thread cost per live frame (stave-face tests/frame_budget.rs,
   # m-ac441dae), relative to main's (ci/face-budget.sh, m-96fb69dd). It
   # needs every other cargo step, so its rounds run alone on stave-gate-1.
+  # The absolute 8 ms still decides until the ratio's controls have passed
+  # here; then FACE_BUDGET_ENFORCE: "1" makes the ratio decide.
   face-budget:
     instance: stave-gate-1
     needs: [file-sizes, view-bindings, plugin-rules, vocabulary, purity, golden-sizes, compat, offload-events, kani-list, script-tests, local-leaks, machine-paths, offload-reap, deps, portable, loom, plugins, msrv, linux-build, linux-tilt, linux-test, linux-doctest, windows-clippy, windows-clippy-standalone, windows-rustdoc, linux-clippy, linux-clippy-standalone, linux-rustdoc, validator-tools, validators-build, clap-validator, vst3-validator, exports, host-opens-bundle]
