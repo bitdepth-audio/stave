@@ -10,6 +10,18 @@ org: cmd-ctrl
 management: managed
 spec:
   repository: box.tail44c8d6.ts.net:8080/cmd-ctrl/image/stave-ci
+  # ctrl:image/session's, which this image is built from but does not
+  # inherit: an instance on it may reach them. Cargo's sparse index and
+  # crates (the gates' builds when /cache lacks a crate), npm and
+  # Playwright. Without them a cold gate was refused index.crates.io
+  # (m-01a2d70a); scripts/tests/test_egress.py.
+  egress:
+    - index.crates.io
+    - static.crates.io
+    - registry.npmjs.org
+    - cdn.playwright.dev
+    - playwright.download.prss.microsoft.com
+    - play.googleapis.com
   caches:
     # The gates' /cache: Cargo's registry, a target directory per step and
     # any tool pin a commit changes (ci/tools.sh, CI_TOOLS).
