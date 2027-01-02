@@ -41,6 +41,6 @@ RUN env -i PATH=/usr/local/bin:/usr/bin:/bin CI_TOOLS=/tmp/none CI_TOOLS_BAKED=/
       bash -c 'set -eu; t=/opt/stave-ci/ci/tools.sh; \
         bash $t run sh -c "cargo --version && cargo clippy --version && cargo deny --version && cargo machete --version && cmake --version && clap-validator --version && test -x \"\$VALIDATOR\" && pkg-config --modversion alsa"; \
         bash $t run --rust "$(sed -n "s/^MSRV=//p" $t)" cargo --version; \
-        /opt/stave-ci/tools/actions-runner-*/bin/Runner.Listener --version; \
+        bash $t runner --version; \
         python3 -m venv /tmp/venv-check && rm -rf /tmp/venv-check; \
         test ! -e /tmp/none'
