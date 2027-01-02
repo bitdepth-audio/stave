@@ -167,69 +167,103 @@ fn render(
 pub(super) fn render_main(
     tracks: &[Track],
     media: &Library,
-    mut plugins: HashMap<u32, Box<dyn Processor>>,
+    plugins: HashMap<u32, Box<dyn Processor>>,
     points: Vec<Point>,
     (plan, engine_block): (Plan, usize),
     master: crate::channel_strip::Master,
 ) -> Vec<[Vec<f32>; 2]> {
-    let (mut h, mut engine) = Engine::new(EngineConfig::new(SR, engine_block));
-    let io = IoSetup {
-        inputs: Vec::new(),
-        outputs: Vec::new(),
-        main: vec![0, 1],
-    };
-    let mut taps = Taps::new(points);
-    let (running, mut meters, mut lanes) = (HashSet::new(), HashMap::new(), HashMap::new());
-    let desc = Build {
-        skip: &std::collections::HashSet::new(),
-        tracks,
-        main_db: 0.0,
-        input_channels: 0,
-        output_channels: 2,
-        io: &io,
-        round_trip: 0,
-        scan: None,
-        probing: false,
-        probe: None,
-        plugins: &mut plugins,
-        sample_rate: SR,
-        metronome: (true, 4, 4),
-        media,
-        tempo: TEMPO,
-        take: None,
-        playback: false,
-        running: &running,
-        ids: &mut Default::default(),
-        meters: &mut meters,
-        lanes: &mut lanes,
-        strips: None,
-        taps: Some(&mut taps),
+    let mut r = Rendering::new(tracks, media, plugins, points, engine_block, master);
+    r.render(plan)
+}
+
+/// A session's graph on an engine of its own, rendered as often as asked.
+struct Rendering {
+    h: bitdepth_engine::EngineHandle,
+    engine: bitdepth_engine::AudioEngine,
+    taps: Taps,
+    latency: Vec<u32>,
+}
+
+impl Rendering {
+    fn new(
+        tracks: &[Track],
+        media: &Library,
+        mut plugins: HashMap<u32, Box<dyn Processor>>,
+        points: Vec<Point>,
+        engine_block: usize,
+        master: crate::channel_strip::Master,
+    ) -> Self {
+        let (mut h, engine) = Engine::new(EngineConfig::new(SR, engine_block));
+        let io = IoSetup {
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            main: vec![0, 1],
+        };
+        let mut taps = Taps::new(points);
+        let (running, mut meters, mut lanes) = (HashSet::new(), HashMap::new(), HashMap::new());
+        let desc = Build {
+            skip: &std::collections::HashSet::new(),
+            tracks,
+            main_db: 0.0,
+            input_channels: 0,
+            output_channels: 2,
+            io: &io,
+            round_trip: 0,
+            scan: None,
+            probing: false,
+            probe: None,
+            plugins: &mut plugins,
+            sample_rate: SR,
+            metronome: (true, 4, 4),
+            media,
+            tempo: TEMPO,
+            take: None,
+            playback: false,
+            running: &running,
+            ids: &mut Default::default(),
+            meters: &mut meters,
+            lanes: &mut lanes,
+            strips: None,
+            taps: Some(&mut taps),
+        }
+        .graph_with_strip(master, None);
+        h.submit(desc).unwrap();
+        let latency: Vec<u32> = taps
+            .made
+            .iter()
+            .map(|t| h.layout().arrival(t.node).unwrap())
+            .collect();
+        Self {
+            h,
+            engine,
+            taps,
+            latency,
+        }
     }
-    .graph_with_strip(master, None);
-    h.submit(desc).unwrap();
-    let latency: Vec<u32> = taps
-        .made
-        .iter()
-        .map(|t| h.layout().arrival(t.node).unwrap())
-        .collect();
-    for c in [
-        TransportCommand::Loop(None),
-        TransportCommand::Locate(0),
-        TransportCommand::Play,
-    ] {
-        h.transport(c);
+
+    /// Render `plan` from frame 0, as an export does.
+    fn render(&mut self, plan: Plan) -> Vec<[Vec<f32>; 2]> {
+        // Each render records from its own start.
+        for t in &self.taps.made {
+            *t.rec.lock().unwrap() = super::spool::Spool::new();
+        }
+        for c in [
+            TransportCommand::Loop(None),
+            TransportCommand::Locate(0),
+            TransportCommand::Play,
+        ] {
+            self.h.transport(c);
+        }
+        let takes = run(
+            &mut self.engine,
+            &self.taps.made,
+            &self.latency,
+            plan,
+            &Job::new(crate::export::RenderKind::Test),
+        )
+        .unwrap();
+        takes.iter().map(crate::export::Take::load).collect()
     }
-    run(
-        &mut engine,
-        &taps.made,
-        &latency,
-        plan,
-        &Job::new(crate::export::RenderKind::Test),
-    )
-    .unwrap()
-    .iter()
-    .map(crate::export::Take::load)
-    .collect()
 }
 
 #[test]
@@ -406,6 +440,89 @@ fn a_midi_track_plays_its_notes_on_their_frames() {
         .map(|(i, _)| i)
         .collect();
     assert_eq!(clicks, vec![480, 30_000]);
+}
+
+/// A stateful stub plugin: its output depends on every frame it has run
+/// (an LFO, an oscillator), until a reset. As an instrument it sounds by
+/// itself; as an effect it scales its input.
+struct Drifting {
+    at: u32,
+    instrument: bool,
+}
+
+impl Processor for Drifting {
+    fn prepare(&mut self, _: f64, _: usize) {}
+    fn tail(&self) -> Option<u32> {
+        None
+    }
+    fn reset(&mut self) {
+        self.at = 0;
+    }
+    fn process(&mut self, cx: &mut ProcessContext) {
+        for i in 0..cx.frames {
+            let phase = (self.at % 97) as f32 / 97.0;
+            for (c, o) in cx.outputs.iter_mut().enumerate() {
+                o[i] = if self.instrument {
+                    0.5 * phase
+                } else {
+                    cx.inputs[c % cx.inputs.len()][i] * phase
+                };
+            }
+            self.at += 1;
+        }
+    }
+}
+
+#[test]
+fn a_render_plays_every_plugin_from_a_fresh_start() {
+    let mut lib = Library::new();
+    lib.insert("tone.wav".into(), media(vec![0.5; 3000]));
+    let mut fx = audio(1, "tone.wav", 3000, 0.0);
+    fx.inserts = vec![insert(10)];
+    // An instrument reaches the engine inside its sequencer.
+    let (seq, _notes) = Sequenced::new(Box::new(Drifting {
+        at: 0,
+        instrument: true,
+    }));
+    let mut keys = Track::new(2, Kind::Midi, "Keys".into());
+    keys.inserts = vec![insert(20)];
+    let plugins: HashMap<u32, Box<dyn Processor>> = HashMap::from([
+        (
+            10,
+            Box::new(Drifting {
+                at: 0,
+                instrument: false,
+            }) as Box<dyn Processor>,
+        ),
+        (20, Box::new(seq) as Box<dyn Processor>),
+    ]);
+    let plan = Plan {
+        frames: 4000,
+        tail: 0,
+        block: 1024,
+    };
+    let mut r = Rendering::new(
+        &[fx, keys],
+        &lib,
+        plugins,
+        vec![Point::Stem(1), Point::Stem(2)],
+        128,
+        crate::channel_strip::Master {
+            limiter: false,
+            ..Default::default()
+        },
+    );
+    let first = r.render(plan);
+    assert!(first.iter().all(|tap| tap[0].iter().any(|&x| x != 0.0)));
+    // Live, stopped, the plugins run on (as Bloom's do) between renders.
+    r.h.transport(TransportCommand::Stop);
+    for _ in 0..37 {
+        r.engine.process(&[], &mut [], 128);
+    }
+    let second = r.render(plan);
+    for (k, (a, b)) in first.iter().zip(&second).enumerate() {
+        assert!(a == b, "tap {k}: the second render sounds as the first");
+    }
 }
 
 #[test]

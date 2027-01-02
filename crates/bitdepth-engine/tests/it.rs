@@ -39,6 +39,7 @@ mod pdc;
 mod recompile;
 mod reconfigure;
 mod record_failure;
+mod reset;
 mod swap;
 mod transport_loop;
 mod transport_loop_no_alloc;
