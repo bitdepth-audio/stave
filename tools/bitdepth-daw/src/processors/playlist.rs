@@ -22,6 +22,8 @@ pub struct Region {
     pub len: u64,
     pub fade_in: u64,
     pub fade_out: u64,
+    /// Constant clip gain, converted to linear by the graph builder.
+    pub gain: f32,
 }
 
 impl Region {
@@ -87,7 +89,8 @@ impl Processor for Playlist {
         if let Some(r) = self.regions.get(first) {
             if r.start <= pos && r.end() >= end {
                 let k0 = pos - r.start;
-                let no_fade = k0 >= r.fade_in && (r.len - k0 - n as u64) >= r.fade_out;
+                let no_fade =
+                    r.gain == 1.0 && k0 >= r.fade_in && (r.len - k0 - n as u64) >= r.fade_out;
                 let channels = r.audio.channels();
                 if no_fade && channels > 0 {
                     for (c, out) in cx.outputs.iter_mut().enumerate() {
@@ -111,8 +114,9 @@ impl Processor for Playlist {
                 }
                 let k0 = a - r.start;
                 let out = &mut out[(a - pos) as usize..(b - pos) as usize];
-                r.audio
-                    .mix_into(c % channels, r.offset + k0, out, |i| r.fade(k0 + i as u64));
+                r.audio.mix_into(c % channels, r.offset + k0, out, |i| {
+                    r.fade(k0 + i as u64) * r.gain
+                });
             }
         }
         self.feed.leave();
@@ -155,6 +159,7 @@ mod tests {
             len: 5,
             fade_in: 0,
             fade_out: 0,
+            gain: 1.0,
         }]);
         let out = run(&mut p, 8, 10);
         assert_eq!(
@@ -173,11 +178,27 @@ mod tests {
             len: 10,
             fade_in: 4,
             fade_out: 2,
+            gain: 1.0,
         }]);
         let out = run(&mut p, 0, 10);
         assert_eq!(
             out,
             vec![0.0, 0.25, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0, 1.0, 0.5]
         );
+    }
+
+    #[test]
+    fn clip_gain_is_applied_without_allocating_on_the_audio_thread() {
+        let audio = Audio::resident(vec![vec![1.0; 8]]);
+        let mut p = Playlist::new(vec![Region {
+            audio,
+            start: 0,
+            offset: 0,
+            len: 8,
+            fade_in: 0,
+            fade_out: 0,
+            gain: 0.5,
+        }]);
+        assert_eq!(run(&mut p, 0, 4), vec![0.5; 4]);
     }
 }

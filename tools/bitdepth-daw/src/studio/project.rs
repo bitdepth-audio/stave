@@ -820,6 +820,7 @@ pub fn import(st: &Shared, source: &Path, track: Option<u32>, beat: f64) -> Resu
         start: beat.max(0.0),
         offset: 0.0,
         length: a.media.seconds,
+        gain_db: 0.0,
         fade_in: 0.0,
         fade_out: 0.0,
         notes: Default::default(),
@@ -1053,6 +1054,7 @@ mod tests {
             start: 2.0,
             offset: 0.0,
             length: 0.1,
+            gain_db: 0.0,
             fade_in: 0.0,
             fade_out: 0.0,
             notes: Default::default(),
@@ -1127,6 +1129,7 @@ mod tests {
             expression: Vec::new(),
             transpose: 0,
             detune: 0,
+            gain_db: 0.0,
         });
         let mut amp: crate::session::Insert = serde_json::from_value(serde_json::json!(
             {"uid": 7, "plugin": "/P/BitdepthReplica.vst3", "name": "Replica"}
