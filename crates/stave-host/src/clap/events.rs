@@ -288,7 +288,11 @@ mod tests {
         };
         let mut plain = EventQueue::new(32).midi_only(true);
         assert_eq!(plain.fill(&notes, &[], &[], &[], &[], 16), 0);
-        assert_eq!(midi(&plain), [(1, [0x90, 60, 127])]);
+        assert_eq!(
+            midi(&plain),
+            [(1, [0xB0, 88, 127]), (1, [0x90, 60, 127])],
+            "plain MIDI carries the high-resolution velocity prefix"
+        );
         assert_eq!(
             plain.uncarried(),
             1,
