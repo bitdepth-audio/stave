@@ -11,9 +11,15 @@
 //!   during `process`, never re-entrantly; `false` without a pool.
 //! - `latency`, `tail`, `params`, `state`, `log`: flags the controller
 //!   polls (see [`Notices`](crate::realtime::Notices)).
+//! - `event-registry`: one space, stave's harmony
+//!   ([`HarmonyContext::CLAP_EVENT_SPACE`], id [`HARMONY_SPACE`]), which
+//!   [`Block::harmony`](crate::realtime::Block) is sent in.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use std::ffi::CStr;
+
+use clack_extensions::event_registry::{HostEventRegistry, HostEventRegistryImpl};
 use clack_extensions::latency::{HostLatency, HostLatencyImpl};
 use clack_extensions::log::{HostLog, HostLogImpl, LogSeverity};
 use clack_extensions::params::{
@@ -23,8 +29,10 @@ use clack_extensions::state::{HostState, HostStateImpl};
 use clack_extensions::tail::{HostTail, HostTailImpl};
 use clack_extensions::thread_check::{HostThreadCheck, HostThreadCheckImpl};
 use clack_extensions::thread_pool::{HostThreadPool, HostThreadPoolImpl};
+use clack_host::events::spaces::EventSpaceId;
 use clack_host::prelude::*;
 use clap_sys::plugin::clap_plugin;
+use stave_core::HarmonyContext;
 
 use super::thread_role::{in_audio, AudioScope, MainThread};
 use crate::realtime::TaskPool;
@@ -45,9 +53,14 @@ impl HostHandlers for StaveClapHost {
             .register::<HostTail>()
             .register::<HostParams>()
             .register::<HostState>()
-            .register::<HostLog>();
+            .register::<HostLog>()
+            .register::<HostEventRegistry>();
     }
 }
+
+/// The id `event-registry` gives [`HarmonyContext::CLAP_EVENT_SPACE`]
+/// (any id but core's 0 and the invalid `u16::MAX`; fixed, so stable).
+pub(crate) const HARMONY_SPACE: u16 = 0x4264;
 
 /// Requests a plugin made, waiting for the main thread to see them.
 #[derive(Debug, Default)]
@@ -150,6 +163,15 @@ impl<'a> HostMain<'a> {
 }
 
 impl<'a> MainThreadHandler<'a> for HostMain<'a> {}
+
+// SAFETY: one fixed id for one name, never core's or the invalid id.
+unsafe impl HostEventRegistryImpl for HostMain<'_> {
+    fn query(&self, space_name: &CStr) -> Option<EventSpaceId> {
+        (space_name == HarmonyContext::CLAP_EVENT_SPACE)
+            .then(|| EventSpaceId::new(HARMONY_SPACE))
+            .flatten()
+    }
+}
 
 impl HostLatencyImpl for HostMain<'_> {
     fn changed(&mut self) {

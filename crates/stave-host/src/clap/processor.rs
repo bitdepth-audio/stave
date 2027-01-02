@@ -123,6 +123,7 @@ impl ClapProcessor {
         }
         let _audio = AudioScope::enter();
         self.refresh_tail();
+        self.events.set_harmony(cx.harmony);
         let dropped = self.events.fill(
             cx.events,
             cx.params,

@@ -35,6 +35,16 @@ impl Default for HarmonyContext {
 }
 
 impl HarmonyContext {
+    /// The CLAP event space a host carries the context in, named through
+    /// `clap.event-registry`: each block holds one event of
+    /// [`CLAP_EVENT_TYPE`](Self::CLAP_EVENT_TYPE) at frame 0, the event
+    /// header followed by [`to_bytes`](Self::to_bytes). A plugin that never
+    /// asks for the space skips it, as CLAP requires of unknown spaces.
+    pub const CLAP_EVENT_SPACE: &'static core::ffi::CStr = c"com.bitdepth.harmony/1";
+
+    /// The event's type within [`CLAP_EVENT_SPACE`](Self::CLAP_EVENT_SPACE).
+    pub const CLAP_EVENT_TYPE: u16 = 0;
+
     /// No key and no chord.
     pub const NONE: Self = Self {
         key: NONE,

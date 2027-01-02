@@ -174,6 +174,7 @@ unsafe fn create_plugin<P: ClapExport>(host: *const sys::ClapHost) -> *const sys
         taps,
         // SAFETY: clap.h: the host outlives the instances it creates.
         host: unsafe { Host::new(host) },
+        harmony_space: core::sync::atomic::AtomicU16::new(u16::MAX),
         diagnostics,
         guard: PanicGuard::default(),
     });

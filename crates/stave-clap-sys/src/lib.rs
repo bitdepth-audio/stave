@@ -574,6 +574,26 @@ pub struct ClapHostLog {
 }
 
 // ===========================================================================
+// clap.event-registry host extension (ext/event-registry.h)
+// ===========================================================================
+
+pub const CLAP_EXT_EVENT_REGISTRY: &core::ffi::CStr = c"clap.event-registry";
+
+/// The host's `clap.event-registry`: the id it gives an event space.
+#[repr(C)]
+pub struct ClapHostEventRegistry {
+    /// [main-thread] `false` (and `*space_id` = `u16::MAX`) for a space
+    /// the host does not know.
+    pub query: Option<
+        unsafe extern "C" fn(
+            host: *const ClapHost,
+            space_name: *const core::ffi::c_char,
+            space_id: *mut u16,
+        ) -> bool,
+    >,
+}
+
+// ===========================================================================
 // clap.gui extension (ext/gui.h)
 // ===========================================================================
 
@@ -783,6 +803,7 @@ const _: () = {
         ClapPluginLatency => 8, 8;
         ClapHostLog => 8, 8;
         ClapHostParams => 24, 8;
+        ClapHostEventRegistry => 8, 8;
         ClapWindow => 16, 8;
         ClapGuiResizeHints => 12, 4;
         ClapPluginGui => 120, 8;

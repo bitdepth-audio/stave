@@ -11,6 +11,13 @@ pub(super) unsafe extern "C" fn plugin_init<P: ClapExport>(plugin: *const sys::C
             if let Some(log) = inst.host.and_then(Host::log) {
                 inst.diagnostics.log.add(Box::new(log));
             }
+            let space = inst
+                .host
+                .and_then(|h| h.event_space(HarmonyContext::CLAP_EVENT_SPACE));
+            inst.harmony_space.store(
+                space.unwrap_or(u16::MAX),
+                core::sync::atomic::Ordering::Relaxed,
+            );
             true
         },
     )

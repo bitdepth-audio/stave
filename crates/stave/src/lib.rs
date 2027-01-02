@@ -112,8 +112,8 @@ pub use stave_core::{
 pub use stave_core::{brk_if, cost_tap_ids, param_enum, probe, solver_tap_ids};
 pub use stave_core::{
     AuCodes, Aux, Block, Budget, Channels, Controller, CostTapIds, CostTaps, Environment, Event,
-    EventCursor, EventKind, Expression, ExpressionEvent, ExpressionKind, Feature, Info,
-    InputBuffer, LaneFrame, Lanes, Layout, Normalized, NoteEvent, NoteExpressionEvent,
+    EventCursor, EventKind, Expression, ExpressionEvent, ExpressionKind, Feature, HarmonyContext,
+    Info, InputBuffer, LaneFrame, Lanes, Layout, Normalized, NoteEvent, NoteExpressionEvent,
     NoteExpressionKind, NoteExpressions, NoteKind, NoteRef, OutputBuffer, ParamId, Peaks, Preset,
     SolverTapIds, SolverTaps, Tail, Tap, TapId, Telemetry, Transport,
 };
@@ -248,10 +248,10 @@ pub mod prelude {
 
     pub use crate::{
         Aux, Block, Budget, Channels, CostTapIds, CostTaps, Environment, Event, EventCursor,
-        EventKind, Expression, ExpressionEvent, ExpressionKind, Face, Feature, Info, Layout,
-        NoteEvent, NoteExpressionEvent, NoteExpressionKind, NoteExpressions, NoteKind, NoteRef,
-        ParamId, Params, Plugin, Preset, Smoothers, Tail, Tap, TapId, Taps, Telemetry,
-        ToVoiceEvent, Transport,
+        EventKind, Expression, ExpressionEvent, ExpressionKind, Face, Feature, HarmonyContext,
+        Info, Layout, NoteEvent, NoteExpressionEvent, NoteExpressionKind, NoteExpressions,
+        NoteKind, NoteRef, ParamId, Params, Plugin, Preset, Smoothers, Tail, Tap, TapId, Taps,
+        Telemetry, ToVoiceEvent, Transport,
     };
     /// The table trait (`table.by_name(..)`), beside the derive.
     pub use stave_core::params::Params;

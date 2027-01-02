@@ -224,10 +224,19 @@ fn process_block<P: ClapExport>(
             .then(|| t.song_pos_seconds as f64 / sys::CLAP_SECTIME_UNIT),
     });
 
+    let harmony = match inst
+        .harmony_space
+        .load(core::sync::atomic::Ordering::Relaxed)
+    {
+        u16::MAX => None,
+        space => process.in_events().and_then(|e| e.harmony(space)),
+    };
+
     let mut block = Block::new(inst.shared.sample_rate(), run, input, output)
         .with_aux_in(&aux_bufs[..n_aux])
         .with_aux_out(&mut aux_out_bufs[..n_aux_out])
         .with_transport(transport)
+        .with_harmony(harmony)
         .with_params(stave_core::ParamBlock::with_dropped(
             &param_buf[..param_count],
             params_dropped,

@@ -148,6 +148,22 @@ impl Host {
         }
     }
 
+    /// The id the host's `clap.event-registry` gives `space`, if it knows
+    /// it. [main-thread]
+    pub(super) fn event_space(self, space: &CStr) -> Option<u16> {
+        let get_extension = self.get().get_extension?;
+        // SAFETY: the host's own function, called with the host.
+        let ext = unsafe { get_extension(self.0, sys::CLAP_EXT_EVENT_REGISTRY.as_ptr()) };
+        // SAFETY: for `clap.event-registry` a host returns null or a
+        // `clap_host_event_registry` that lives as long as the host.
+        let query = unsafe { ext.cast::<sys::ClapHostEventRegistry>().as_ref() }?.query?;
+        let mut id = u16::MAX;
+        // SAFETY: the host's own function, on the main thread (`init`);
+        // `space` is NUL-terminated and `id` is ours.
+        let known = unsafe { query(self.0, space.as_ptr(), &mut id) };
+        (known && id != u16::MAX && id != sys::CLAP_CORE_EVENT_SPACE_ID).then_some(id)
+    }
+
     /// The host's `clap.log`. Only from `init` on (clap.h).
     pub(super) fn log(self) -> Option<HostLog> {
         let get_extension = self.get().get_extension?;
@@ -374,6 +390,43 @@ impl<'a> InputEvents<'a> {
                 _ => None,
             }
         })
+    }
+}
+
+impl InputEvents<'_> {
+    /// The song's harmony from the host's event in space `space` (its id
+    /// for [`HarmonyContext::CLAP_EVENT_SPACE`]); the last such event wins.
+    /// A payload no [`HarmonyContext`] writes reads as none.
+    pub(super) fn harmony(&self, space: u16) -> Option<HarmonyContext> {
+        const HEADER: usize = core::mem::size_of::<sys::ClapEventHeader>();
+        // SAFETY: the list's own functions, called with the list.
+        let count = unsafe { (self.size)(self.list) };
+        let mut found = None;
+        for i in 0..count {
+            // SAFETY: as above; `i` < size.
+            let event = unsafe { (self.get)(self.list, i) };
+            // SAFETY: null or a valid event, header first.
+            let Some(header) = (unsafe { event.as_ref() }) else {
+                continue;
+            };
+            if header.space_id != space
+                || header.r#type != HarmonyContext::CLAP_EVENT_TYPE
+                || header.size as usize != HEADER + 8
+            {
+                continue;
+            }
+            // SAFETY: the header says `size` bytes follow from `event`:
+            // the header, then the eight payload bytes.
+            let bytes = unsafe {
+                event
+                    .cast::<u8>()
+                    .add(HEADER)
+                    .cast::<[u8; 8]>()
+                    .read_unaligned()
+            };
+            found = HarmonyContext::from_bytes(bytes);
+        }
+        found
     }
 }
 

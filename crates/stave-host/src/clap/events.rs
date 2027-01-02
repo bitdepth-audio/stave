@@ -6,7 +6,9 @@
 //! same frame: changes, then expression, then notes, so a note sounds
 //! with the controls set at its frame). The buffer's room is fixed
 //! when the plugin is opened; an event past it is counted, not
-//! allocated for.
+//! allocated for. A block with the song's harmony starts with it, one
+//! event in stave's harmony space at frame 0
+//! ([`HarmonyContext::CLAP_EVENT_SPACE`]).
 
 use clack_host::events::event_types::{
     MidiEvent, NoteChokeEvent, NoteExpressionEvent, NoteExpressionType, NoteOffEvent, NoteOnEvent,
@@ -14,7 +16,10 @@ use clack_host::events::event_types::{
 };
 use clack_host::prelude::*;
 use clack_host::utils::Cookie;
-use stave_core::{Event, EventKind, NoteExpressionKind, NoteKind};
+use clap_sys::events::clap_event_header;
+use stave_core::{Event, EventKind, HarmonyContext, NoteExpressionKind, NoteKind};
+
+use super::host::HARMONY_SPACE;
 
 use crate::realtime::{Expression, MidiOut, ParamChange, ParamInfo};
 
@@ -25,6 +30,39 @@ pub(crate) struct EventQueue {
     /// For a plugin whose note port speaks only MIDI: its notes (and,
     /// with MPE on, per-note expression) as `CLAP_EVENT_MIDI`.
     midi: Option<MidiOut>,
+    /// The song's harmony for the next [`fill`](Self::fill).
+    harmony: Option<HarmonyContext>,
+}
+
+/// A [`HarmonyContext`] as a CLAP event in [`HARMONY_SPACE`].
+#[repr(C)]
+struct HarmonyEvent {
+    header: clap_event_header,
+    bytes: [u8; 8],
+}
+
+impl HarmonyEvent {
+    fn new(h: &HarmonyContext) -> Self {
+        Self {
+            header: clap_event_header {
+                size: size_of::<Self>() as u32,
+                time: 0,
+                space_id: HARMONY_SPACE,
+                type_: HarmonyContext::CLAP_EVENT_TYPE,
+                flags: 0,
+            },
+            bytes: h.to_bytes(),
+        }
+    }
+}
+
+impl AsRef<UnknownEvent> for HarmonyEvent {
+    fn as_ref(&self) -> &UnknownEvent {
+        // SAFETY: `repr(C)`: the header comes first and its `size` covers
+        // the whole struct, which the pointer (from `self`, not the
+        // header field) spans.
+        unsafe { UnknownEvent::from_raw(std::ptr::from_ref(self).cast()) }
+    }
 }
 
 impl EventQueue {
@@ -33,7 +71,14 @@ impl EventQueue {
             buffer: EventBuffer::with_capacity(capacity),
             capacity,
             midi: None,
+            harmony: None,
         }
+    }
+
+    /// The song's harmony the following blocks start with (`None`: no
+    /// harmony event).
+    pub fn set_harmony(&mut self, harmony: Option<HarmonyContext>) {
+        self.harmony = harmony;
     }
 
     /// Notes as MIDI 1.0, for a plugin that takes no CLAP note events.
@@ -83,6 +128,9 @@ impl EventQueue {
         self.buffer.clear();
         let last = n.saturating_sub(1);
         let mut dropped = 0;
+        if let Some(h) = self.harmony {
+            dropped += u32::from(!self.push(&HarmonyEvent::new(&h)));
+        }
         let (mut i, mut j, mut k) = (0, 0, 0);
         loop {
             // Earliest first; on a tie, the stream listed first.
@@ -234,6 +282,34 @@ mod tests {
         );
         let mut small = EventQueue::new(2);
         assert_eq!(small.fill(&notes, &changes, &[], &ids, &params, 16), 2);
+    }
+
+    #[test]
+    fn the_harmony_leads_the_block_in_its_own_space() {
+        let notes = [Event::note(0, NoteEvent::on(60, 1.0))];
+        let h = HarmonyContext::new(
+            stave_harmony::parse_key("D minor").ok(),
+            Some(&stave_harmony::parse("Am7/G").unwrap()),
+        );
+        let mut q = EventQueue::new(8);
+        q.fill(&notes, &[], &[], &[], &[], 16);
+        assert_eq!(q.input().iter().count(), 1, "no harmony, no event");
+        q.set_harmony(Some(h));
+        assert_eq!(q.fill(&notes, &[], &[], &[], &[], 16), 0);
+        let input = q.input();
+        let first = input.iter().next().unwrap();
+        let header = first.header();
+        assert_eq!(header.time(), 0);
+        assert_eq!(header.space_id().map(|s| s.id()), Some(HARMONY_SPACE));
+        assert_eq!(header.type_id(), HarmonyContext::CLAP_EVENT_TYPE);
+        let bytes: [u8; 8] = first.as_bytes()[16..].try_into().unwrap();
+        assert_eq!(HarmonyContext::from_bytes(bytes), Some(h));
+        assert!(input
+            .iter()
+            .nth(1)
+            .unwrap()
+            .as_event::<NoteOnEvent>()
+            .is_some());
     }
 
     #[test]

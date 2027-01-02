@@ -19,8 +19,9 @@ use stave_core::runtime::{
 };
 use stave_core::state::StateStore;
 use stave_core::{
-    Block, Event, EventKind, Feature, GestureSink, InputBuffer, NoteEvent, NoteExpressionKind,
-    NoteRef, OutputBuffer, ParamId, PluginController, Preset, Telemetry, Transport,
+    Block, Event, EventKind, Feature, GestureSink, HarmonyContext, InputBuffer, NoteEvent,
+    NoteExpressionKind, NoteRef, OutputBuffer, ParamId, PluginController, Preset, Telemetry,
+    Transport,
 };
 
 use crate::ports;
@@ -251,6 +252,9 @@ pub(crate) struct Instance<P: ClapExport> {
     tail: core::sync::atomic::AtomicU32,
     /// The creating host, for `request_callback` and `clap.log`.
     host: Option<Host>,
+    /// The host's id for [`HarmonyContext::CLAP_EVENT_SPACE`], asked at
+    /// `init`; `u16::MAX` when the host has none.
+    harmony_space: core::sync::atomic::AtomicU16,
     diagnostics: Diagnostics,
     guard: PanicGuard,
 }

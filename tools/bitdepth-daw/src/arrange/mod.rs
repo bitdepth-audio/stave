@@ -404,7 +404,8 @@ impl Arrange {
 }
 
 /// The global harmony lane: named changes along the song axis, with a
-/// small name entry in its header and draggable changes on the beat grid.
+/// small name entry in its header and changes on the beat grid that drag
+/// to move and right-click to remove.
 fn harmony_row(
     ui: &mut egui::Ui,
     row: Rect,
@@ -484,35 +485,41 @@ fn harmony_row(
 
     let p = ui.painter();
     rule(p, row.left_bottom(), row.right_bottom());
-    let draw_change = |ui: &mut egui::Ui,
-                       at: f64,
-                       y: f32,
-                       label: String,
-                       color: egui::Color32,
-                       id: egui::Id,
-                       move_to: &mut dyn FnMut(f64) -> Result<(), String>| {
-        let x = view.x_of_beat(at);
-        if x < lane.left() - 70.0 || x > lane.right() {
-            return None;
-        }
-        let x = x.clamp(lane.left(), (lane.right() - 68.0).max(lane.left()));
-        let r = Rect::from_min_size(egui::pos2(x, y), Vec2::new(68.0, 19.0));
-        ui.painter().rect_filled(r, 3.0, color.gamma_multiply(0.7));
-        ui.painter().text(
-            r.center(),
-            egui::Align2::CENTER_CENTER,
-            label,
-            sans(MARK),
-            FG,
-        );
-        let response = ui.interact(r, id, Sense::click_and_drag());
-        if response.drag_stopped() {
-            if let Some(pos) = response.interact_pointer_pos() {
-                return move_to(view.snap(view.beat_of_x(pos.x))).err();
+    let draw_change =
+        |ui: &mut egui::Ui,
+         at: f64,
+         y: f32,
+         label: String,
+         color: egui::Color32,
+         id: egui::Id,
+         move_to: &mut dyn FnMut(Option<f64>) -> Result<(), String>| {
+            let x = view.x_of_beat(at);
+            if x < lane.left() - 70.0 || x > lane.right() {
+                return None;
             }
-        }
-        None
-    };
+            let x = x.clamp(lane.left(), (lane.right() - 68.0).max(lane.left()));
+            let r = Rect::from_min_size(egui::pos2(x, y), Vec2::new(68.0, 19.0));
+            ui.painter().rect_filled(r, 3.0, color.gamma_multiply(0.7));
+            ui.painter().text(
+                r.center(),
+                egui::Align2::CENTER_CENTER,
+                label,
+                sans(MARK),
+                FG,
+            );
+            let response = ui
+                .interact(r, id, Sense::click_and_drag())
+                .on_hover_text("Drag to move; right-click to remove");
+            if response.secondary_clicked() {
+                return move_to(None).err();
+            }
+            if response.drag_stopped() {
+                if let Some(pos) = response.interact_pointer_pos() {
+                    return move_to(Some(view.snap(view.beat_of_x(pos.x)))).err();
+                }
+            }
+            None
+        };
     let mut first_error = error;
     for (i, change) in s.harmony.keys.iter().enumerate() {
         let old = change.beat;
@@ -524,13 +531,16 @@ fn harmony_row(
             format!("Key · {key}"),
             VIOLET,
             ui.id().with(("harmony-key", i)),
-            &mut |beat| {
-                studio::edit_harmony(st, "Move key", |h| {
+            &mut |beat| match beat {
+                None => studio::edit_harmony(st, "Remove key", |h| {
+                    h.remove(old, crate::harmony::What::Key)
+                }),
+                Some(beat) => studio::edit_harmony(st, "Move key", |h| {
                     if beat != old {
                         h.remove(old, crate::harmony::What::Key)?;
                     }
                     h.set_key(beat, key)
-                })
+                }),
             },
         ) {
             first_error.get_or_insert(e);
@@ -546,13 +556,16 @@ fn harmony_row(
             chord.map_or_else(|| "N.C.".to_string(), |c| c.to_string()),
             TEAL,
             ui.id().with(("harmony-chord", i)),
-            &mut |beat| {
-                studio::edit_harmony(st, "Move chord", |h| {
+            &mut |beat| match beat {
+                None => studio::edit_harmony(st, "Remove chord", |h| {
+                    h.remove(old, crate::harmony::What::Chord)
+                }),
+                Some(beat) => studio::edit_harmony(st, "Move chord", |h| {
                     if beat != old {
                         h.remove(old, crate::harmony::What::Chord)?;
                     }
                     h.set_chord(beat, chord)
-                })
+                }),
             },
         ) {
             first_error.get_or_insert(e);
