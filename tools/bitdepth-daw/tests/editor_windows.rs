@@ -148,6 +148,7 @@ fn an_inserts_editor_lives_on_the_windowless_loop(format: Format) {
         frames: BLOCK,
         events: &[],
         transport: Transport::default(),
+        harmony: None,
         pool: &InlinePool,
     });
     control.poll();
