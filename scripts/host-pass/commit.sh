@@ -36,4 +36,5 @@ $(python3 scripts/compat.py summary --root compat)
 Recorded by ctrl:run/$CTRL_RUN (ci/host-pass.yaml).
 MSG
 git log -1 --stat --format='%h %s' | tail -3
-printf 'branch=%s\nland=yes\n' "$branch" >> "$CTRL_OUTPUT"
+# The run names the cells it recorded, for the threads step.
+printf 'branch=%s\nland=yes\nrun=ctrl:run/%s\n' "$branch" "$CTRL_RUN" >> "$CTRL_OUTPUT"
