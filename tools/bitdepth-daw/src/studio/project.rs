@@ -1049,6 +1049,7 @@ mod tests {
             expression: Vec::new(),
             transpose: 0,
             detune: 0,
+            gain_db: 0.0,
         });
         let mut amp: crate::session::Insert = serde_json::from_value(serde_json::json!(
             {"uid": 7, "plugin": "/P/BitdepthReplica.vst3", "name": "Replica"}
