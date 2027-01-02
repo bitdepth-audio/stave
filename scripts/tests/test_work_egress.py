@@ -5,14 +5,18 @@ ci/tools.sh's download hosts. The worker's steps also clone stave-plugins
 and bitdepth.audio over plain https, and a worker that leaves one of those
 hosts undeclared is refused it (m-01a2c96e). Agents in the worker also
 read GitHub's API (rulesets, runs; api.github.com was refused on
-2026-12-31, m-01a2c87b), fetch archives and check the live site and shop.
-This keeps the worker's list in step with both.
+2026-12-31, m-01a2c87b), fetch archives and check the live site and shop. And they build
+stave-plugins and run the host pass (scripts/host-pass/linux.sh), both of
+which need stave-plugins' scripts/prepare.sh: Splinter's build.rs refuses a
+checkout without its samples. A Bloom thread's matrix run was refused
+pypi.org on 2027-01-02 (m-01a2d69c).
+This keeps the worker's list in step with all three.
 """
 from pathlib import Path
 import re
 import unittest
 
-from test_egress import instances
+from test_egress import PREPARE_HOSTS, instances
 
 ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / 'ci' / 'work.yaml'
@@ -30,6 +34,10 @@ AGENT_HOSTS = {'api.github.com', 'codeload.github.com', 'bitdepth.audio',
 class WorkEgress(unittest.TestCase):
     def test_agent_hosts_are_declared(self):
         missing = AGENT_HOSTS - (instances(WORK)['worker'] or set())
+        self.assertFalse(missing, f'the worker does not declare {sorted(missing)}')
+
+    def test_prepare_hosts_are_declared(self):
+        missing = PREPARE_HOSTS - (instances(WORK)['worker'] or set())
         self.assertFalse(missing, f'the worker does not declare {sorted(missing)}')
 
     def test_clones_are_declared(self):
