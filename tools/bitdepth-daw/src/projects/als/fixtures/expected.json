@@ -1,0 +1,8 @@
+{
+  "tempo": 128.0,
+  "tracks": [
+    {"name":"Band","kind":"Group","group":null,"clips":[]},
+    {"name":"Keys","kind":"Midi","group":1,"clips":[{"name":"Phrase","start":2.0,"length":4.0,"notes":[{"beat":0.0,"len":1.5,"key":60}]}]},
+    {"name":"Drums","kind":"Audio","group":1,"clips":[{"name":"Kick","start":0.0,"length":0.46875,"file":"kick.wav"}]}
+  ]
+}

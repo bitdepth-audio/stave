@@ -185,6 +185,7 @@ mod tests {
             "redo",
             "get_state",
             "describe_arrangement",
+            "import_ableton_set",
             "run_script",
             "script_api",
         ] {

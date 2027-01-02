@@ -694,6 +694,12 @@ impl Exporter<'_> {
                 c.name
             ));
         }
+        if c.gain_db != 0.0 {
+            self.report.add(format!(
+                "{who}: clip ‘{}’’s gain ({:+.1} dB) was not exported; it plays at the file’s level.",
+                c.name, c.gain_db
+            ));
+        }
         let mut el = El::new("Clip")
             .a("time", c.start)
             .a("duration", c.span(self.tempo()))
@@ -992,6 +998,7 @@ mod tests {
             expression: Vec::new(),
             transpose: 0,
             detune: 0,
+            gain_db: 0.0,
         }]
         .into();
         let mut keys = Track::new(3, Kind::Midi, "Keys".into());
@@ -1074,6 +1081,7 @@ mod tests {
             ],
             transpose: 0,
             detune: 0,
+            gain_db: 0.0,
         }]
         .into();
         let mut verb = Track::new(4, Kind::Return, "Verb".into());
@@ -1320,6 +1328,7 @@ mod tests {
         ));
         let mut clip = tone.clips[0].clone();
         clip.transpose = 3;
+        clip.gain_db = -4.5;
         clip.start = 10.0;
         clip.id = 9;
         let mut missing = clip.clone();
@@ -1339,6 +1348,7 @@ mod tests {
             "Track ‘Tone’: the curved segments of its volume automation were exported straight.",
             "Track ‘Tone’: automation of plugin ‘a removed plugin’ parameter 3 was not exported",
             "Track ‘Tone’: clip ‘Take 1’’s transpose/detune was not exported",
+            "Track ‘Tone’: clip ‘Take 1’’s gain (-4.5 dB) was not exported",
             "Track ‘Tone’: clip ‘Take 1’ was not exported: its audio file ‘Samples/Imported/gone.wav’ could not be read.",
             "Track ‘Keys’: clip ‘Chords’: the tuning of 1 note was not exported",
             "Track ‘Keys’: plugin ‘Keys Pro’ was exported by name only",

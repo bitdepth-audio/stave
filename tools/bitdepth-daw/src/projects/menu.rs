@@ -19,6 +19,7 @@ const GROUPS: [&[Command]; 3] = [
         Command::SaveProject,
         Command::SaveProjectAs,
         Command::SaveAsTemplate,
+        Command::ImportAls,
         Command::Export,
     ],
     &[
