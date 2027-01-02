@@ -93,8 +93,9 @@ Bloom $VERSION for Linux ($(vst3_arch))
 Start it: run ./bloom in this folder. To have Bloom in your app
 launcher, run ./install-launcher.sh once.
 
-Bloom installs the Bitdepth plugins in Plugins/ into ~/.vst3 and ~/.clap
-the first time it starts, so your other DAWs find them too.
+Bloom installs the Bitdepth plugins in Plugins/ into ~/.vst3 and ~/.clap,
+and their factory presets into ~/.vst3/presets, the first time it starts,
+so your other DAWs find them too.
 
 What it needs
 - glibc $GLIBC or newer (see yours with: ldd --version).

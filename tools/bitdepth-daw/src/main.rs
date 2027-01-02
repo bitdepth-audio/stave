@@ -139,6 +139,11 @@ fn run() -> Result<(), String> {
                 Ok(n) => println!("installed {n} Bitdepth plugins"),
                 Err(e) => eprintln!("could not install the Bitdepth plugins: {e}"),
             }
+            match bundled_plugins::install_presets() {
+                Ok(0) => {}
+                Ok(n) => println!("installed {n} Bitdepth factory presets"),
+                Err(e) => eprintln!("could not install the Bitdepth factory presets: {e}"),
+            }
             // Before loading marks this run running: did the last one crash?
             let crashed = crash::last_crash(
                 &crash::dir(),

@@ -10,6 +10,11 @@
 # then those cells have no result and the site reads them as untested.
 # stave-plugins is played at its main, built at its pinned framework (what
 # a buyer installs); the stave CLI (the reference, the null) at this rev.
+#
+# Every stave-plugins landing queues it (the `host-pass` queue, from
+# ci/stave-plugins/land.yaml's `then`), so each plugin release is played.
+# A failure the run recorded that no open thread names gets a thread on
+# bitdepth-audio.work tagged `compat-fail` (scripts/host-pass/threads.py).
 then:
   - queue: "ctrl:queue/bitdepth-audio/land"
     rev: "$(steps.publish.outputs.commit)"
@@ -99,3 +104,19 @@ steps:
         repository: bitdepth-audio/stave
         path: /src/stave
         branch: "$(steps.linux.outputs.branch)"
+  # A work thread for each failure this run recorded that no open
+  # compat-fail thread names, its evidence linked at the published commit.
+  threads:
+    instance: host-pass-linux
+    needs: [publish]
+    skipIfOutputMissing: true
+    run:
+      scopes: [read, message.create]
+      workdir: /src/stave
+      env:
+        HOST_PASS_RUN: "$(steps.linux.outputs.run)"
+        COMPAT_COMMIT: "$(steps.publish.outputs.commit)"
+      program:
+        program: command
+        argv: [sh, -eu, -c, 'python3 scripts/host-pass/threads.py --run "$HOST_PASS_RUN" --commit "$COMPAT_COMMIT"']
+      limits: {durationSecs: 600}

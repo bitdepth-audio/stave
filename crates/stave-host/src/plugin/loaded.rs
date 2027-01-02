@@ -301,6 +301,20 @@ impl Instance for LoadedPlugin {
         self.core.load_state(bytes)
     }
 
+    fn save_controller_state(&mut self) -> Result<Vec<u8>, StateError> {
+        self.core.save_controller_state()
+    }
+
+    fn load_controller_state(&mut self, bytes: &[u8]) -> Result<(), StateError> {
+        self.core.load_controller_state(bytes)
+    }
+
+    /// The component's class id, in the byte order preset files print.
+    fn preset_class(&self) -> Option<stave_preset::ClassId> {
+        let cid = stave_vst3_sys::canonical_tuid(self.info.class.cid);
+        Some(stave_preset::ClassId::from_tuid(cid))
+    }
+
     fn taps(&self) -> Vec<TapReading> {
         self.telemetry().map(TelemetryRef::taps).unwrap_or_default()
     }

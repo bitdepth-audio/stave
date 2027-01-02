@@ -98,6 +98,15 @@ main, which lands through the gate. Today the leg plays two hosts
   the session image; the editor step opens the plugin's editor in the
   dock and shrinks it back.
 
+Every stave-plugins landing is a release, and queues the pass (the
+`host-pass` queue, from ci/stave-plugins/land.yaml's `then`). After the
+cells are published, scripts/host-pass/threads.py files a thread on
+bitdepth-audio.work, tagged `work` and `compat-fail`, for each failure
+the run recorded that no open `compat-fail` thread names (by its result
+file). It files one thread per plugin, host, OS and failing step, or one
+for the whole host and OS when four plugins or more fail the same step,
+and at most six a run.
+
 A cell that fails is played once more, and both attempts are kept.
 `scripts/compat.py summary` lists the tallies and every cell that did
 not pass.

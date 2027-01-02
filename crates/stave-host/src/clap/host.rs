@@ -16,6 +16,8 @@
 //!   [`main_loop`](crate::main_loop), which the app services. They die
 //!   with the instance, so a plugin that forgets one is never called
 //!   after it is gone.
+//! - `preset-load`: the reason a plugin gives for refusing a preset,
+//!   kept for the `from_location` call that asked.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -24,6 +26,8 @@ use clack_extensions::log::{HostLog, HostLogImpl, LogSeverity};
 use clack_extensions::params::{
     HostParams, HostParamsImplMainThread, HostParamsImplShared, ParamClearFlags, ParamRescanFlags,
 };
+use clack_extensions::preset_discovery::preset_data::Location;
+use clack_extensions::preset_discovery::{HostPresetLoad, HostPresetLoadImpl};
 use clack_extensions::state::{HostState, HostStateImpl};
 use clack_extensions::tail::{HostTail, HostTailImpl};
 use clack_extensions::thread_check::{HostThreadCheck, HostThreadCheckImpl};
@@ -50,6 +54,7 @@ impl HostHandlers for StaveClapHost {
             .register::<HostTail>()
             .register::<HostParams>()
             .register::<HostState>()
+            .register::<HostPresetLoad>()
             .register::<HostLog>();
         #[cfg(all(unix, not(target_os = "macos")))]
         builder
@@ -156,6 +161,9 @@ pub(crate) struct HostMain<'a> {
     /// Alive while the instance is: its run-loop entries die with it.
     #[cfg(all(unix, not(target_os = "macos")))]
     alive: std::sync::Arc<()>,
+    /// `preset-load.on_error`'s message, until the load that caused it
+    /// takes it.
+    pub preset_error: Option<String>,
 }
 
 impl<'a> HostMain<'a> {
@@ -166,6 +174,7 @@ impl<'a> HostMain<'a> {
             plugin: std::ptr::null(),
             #[cfg(all(unix, not(target_os = "macos")))]
             alive: std::sync::Arc::new(()),
+            preset_error: None,
         }
     }
 }
@@ -372,6 +381,23 @@ mod run_loop {
             assert_eq!(main_loop::registered(key), (0, 0));
         }
     }
+}
+
+impl HostPresetLoadImpl for HostMain<'_> {
+    fn on_error(
+        &mut self,
+        _location: Location,
+        _load_key: Option<&std::ffi::CStr>,
+        _os_error: i32,
+        message: Option<&std::ffi::CStr>,
+    ) {
+        self.preset_error = Some(message.map_or_else(
+            || "the plugin gave no reason".into(),
+            |m| m.to_string_lossy().into_owned(),
+        ));
+    }
+
+    fn loaded(&mut self, _location: Location, _load_key: Option<&std::ffi::CStr>) {}
 }
 
 /// The plugin's `clap_plugin_thread_pool.exec`.
