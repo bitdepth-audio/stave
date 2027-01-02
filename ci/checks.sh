@@ -14,6 +14,13 @@
 # again before anything is queued (ci/work.yaml). The tree must be clean:
 # it switches to the merge and back to where it started. CI_TOOLS names the
 # tool directory (ci/tools.sh); it defaults to target/ci-tools.
+#
+# It builds in its own directory, CHECKS_TARGET (default target/checks), so
+# a rerun is warm and nothing else reuses its toolchains' output by mistake;
+# msrv, on another compiler, builds in CHECKS_TARGET/msrv as the gate's own
+# msrv step does. CHECKS_PRUNE=1 deletes the windows-clippy and msrv output
+# once each leg is done (the work pipeline's checks step: three toolchains'
+# builds of the workspace overran the worker's 16 GiB in work-c153e2b6).
 set -euo pipefail
 
 # The gate's argv, after `bash ci/tools.sh run`.
@@ -29,6 +36,7 @@ STEPS=(
 main() {
   local rev=${1:-HEAD} entry merged step name argv failed=
   export CI_TOOLS=${CI_TOOLS:-$PWD/target/ci-tools}
+  local target=${CHECKS_TARGET:-$PWD/target/checks} dir
   if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
     echo "ci/checks.sh: the tree has uncommitted changes; commit them first" >&2
     return 2
@@ -62,12 +70,22 @@ main() {
     name=${step%%|*}
     read -ra argv <<<"${step#*|}"
     printf '== %s: %s\n' "$name" "${argv[*]}"
+    case $name in
+      msrv) dir=$target/msrv ;;
+      *) dir=$target ;;
+    esac
     SECONDS=0
-    bash ci/tools.sh run "${argv[@]}" || failed="$failed $name"
+    CARGO_TARGET_DIR=$dir bash ci/tools.sh run "${argv[@]}" || failed="$failed $name"
     # What each leg costs a worker, in time and disk (the lead asked for both).
-    printf '== %s: %ss; target %s, tools %s\n' "$name" "$SECONDS" \
-      "$(du -sh "${CARGO_TARGET_DIR:-target}" 2>/dev/null | cut -f1)" \
+    printf '== %s: %ss; checks %s, tools %s\n' "$name" "$SECONDS" \
+      "$(du -sh "$target" 2>/dev/null | cut -f1)" \
       "$(du -sh "$CI_TOOLS" 2>/dev/null | cut -f1)"
+    if [[ ${CHECKS_PRUNE:-} == 1 ]]; then
+      case $name in
+        windows-clippy) rm -rf "$target/x86_64-pc-windows-msvc" ;;
+        msrv) rm -rf "$target/msrv" ;;
+      esac
+    fi
   done
   if [[ -n "$failed" ]]; then
     printf 'ci/checks.sh: %s merged onto main fails the gate at:%s\n' "$entry" "$failed" >&2
