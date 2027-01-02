@@ -887,6 +887,7 @@ mod tests {
             start: 0.0,
             offset: 0.0,
             length: 0.01,
+            gain_db: 0.0,
             fade_in: 0.0,
             fade_out: 0.0,
             notes: Default::default(),
