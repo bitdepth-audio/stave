@@ -10,6 +10,13 @@ org: cmd-ctrl
 management: managed
 spec:
   repository: box.tail44c8d6.ts.net:8080/cmd-ctrl/image/stave-ci
+  # Cargo's registry, which any instance of the image that declares its
+  # egress may reach, as the session image's does. Without it a gate on a
+  # machine with a cold /cache/cargo can't fetch a crate (m-01a2a13a);
+  # scripts/tests/test_egress.py.
+  egress:
+    - index.crates.io
+    - static.crates.io
   caches:
     # The gates' /cache: Cargo's registry, a target directory per step and
     # any tool pin a commit changes (ci/tools.sh, CI_TOOLS).

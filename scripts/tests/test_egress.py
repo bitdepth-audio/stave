@@ -17,6 +17,12 @@ pip-installs numpy and soundfile from PyPI and fetches Splinter's sources
 from raw.githubusercontent.com. A warm cache hid it until the gates were
 unpinned; land-41e04edd then ran cold and exited 1 at `plugins` with a
 403 on /simple/numpy/ (m-01a2d45b, 2027-01-02).
+
+Cargo's registry is the image's to declare, as the session image does. The
+gates moved to ctrl:image/stave-ci, which declared none, so a gate whose
+machine had no warm /cache/cargo could not fetch a crate: the Rosin landing
+land-stave-plugins-e855baae failed at `test` with `cargo metadata`'s 403 on
+index.crates.io (m-01a2a13a, 2027-01-02). ci/image/image.yaml declares it.
 """
 from pathlib import Path
 import re
@@ -38,6 +44,22 @@ def tools_hosts():
 # scripts/prepare.sh's downloads in bitdepth-audio/stave-plugins (pip's index
 # and its wheels, and samples.py's raw_url).
 PREPARE_HOSTS = {'pypi.org', 'files.pythonhosted.org', 'raw.githubusercontent.com'}
+# Cargo's sparse index and its crate downloads.
+CRATES_HOSTS = {'index.crates.io', 'static.crates.io'}
+IMAGE = ROOT / 'ci' / 'image' / 'image.yaml'
+
+
+def image_egress():
+    """The hosts ctrl:image/stave-ci's manifest declares as its own egress."""
+    m = re.search(r'^  egress:\n((?:    - .*\n)+)', IMAGE.read_text(), re.M)
+    return set(re.findall(r'- ([a-z0-9.-]+)', m.group(1))) if m else set()
+
+
+def cargo_on_image():
+    """The pipeline files with an instance on ctrl:image/stave-ci that runs cargo."""
+    return [p for p in sorted((ROOT / 'ci').rglob('*.yaml'))
+            if 'ctrl:image/stave-ci' in p.read_text() and p != IMAGE
+            and re.search(r'\bcargo\b|ci/checks\.sh|ci/plugins\.sh', p.read_text())]
 
 
 def preparers():
@@ -107,6 +129,14 @@ class Egress(unittest.TestCase):
                 with self.subTest(pipeline=str(path.relative_to(ROOT)), instance=name):
                     self.assertIsNotNone(hosts, 'declares no egress hosts')
                     self.assertFalse(PREPARE_HOSTS - hosts, 'missing egress hosts')
+
+    def test_cargo_on_image_found(self):
+        names = {str(p.relative_to(ROOT)) for p in cargo_on_image()}
+        self.assertTrue({'ci/land.yaml', 'ci/stave-plugins/land.yaml'} <= names, names)
+
+    def test_image_declares_crates_hosts(self):
+        self.assertTrue(cargo_on_image())
+        self.assertFalse(CRATES_HOSTS - image_egress(), 'stave-ci declares no crates.io egress')
 
 
 if __name__ == '__main__':
