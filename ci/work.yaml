@@ -44,19 +44,28 @@ instances:
     priority: batch
     isolation: {idmap: isolated, nesting: false, privileged: false}
     caches: none
-    # The coding harness connects to OpenAI through ab.chatgpt.com. The rest
-    # are ci/tools.sh's downloads: ALSA, rustup and the toolchains, and GitHub
-    # release assets (github.com redirects them). ctrl refuses any host an
-    # instance does not declare (m-01a2c96f); scripts/tests/test_egress.py.
+    # Where the worker connects beyond the session image's own hosts (the
+    # crates.io index and downloads); ctrl refuses any host an instance does
+    # not declare (m-01a2c96f). ci/tools.sh's downloads (ALSA from Ubuntu's
+    # snapshot archive, rustup's toolchains, GitHub releases and the hosts
+    # they redirect to), the plain clones of stave-plugins and bitdepth.audio,
+    # GitHub's API (rulesets, runs), the live site and shop that threads
+    # check against production, and the gateway the coding harness reaches
+    # OpenAI through (ab.chatgpt.com, refused on 2026-12-31, m-01a2c9ce).
+    # scripts/tests/test_egress.py and test_work_egress.py.
     egress:
       declared:
         hosts:
-          - ab.chatgpt.com
-          - github.com
-          - release-assets.githubusercontent.com
-          - objects.githubusercontent.com
           - snapshot.ubuntu.com
           - static.rust-lang.org
+          - github.com
+          - codeload.github.com
+          - objects.githubusercontent.com
+          - release-assets.githubusercontent.com
+          - api.github.com
+          - bitdepth.audio
+          - shop.bitdepth.audio
+          - ab.chatgpt.com
 steps:
   checkout:
     instance: worker
