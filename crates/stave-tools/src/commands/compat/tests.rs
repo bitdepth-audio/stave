@@ -319,6 +319,19 @@ fn a_bounce_that_does_not_match_fails_with_its_reason() {
             d.reasons
         );
     }
+    // A plugin that makes NaN in stave-host too: the reference says so,
+    // and the residual against it is not measured (it would read silent).
+    let mut broken = reference.clone();
+    broken[1][700] = f32::NAN;
+    let d = null::compare(&case, &broken, &reference);
+    assert!(
+        !d.pass
+            && d.reasons
+                .iter()
+                .any(|r| r.contains("the reference has 1 NaN")),
+        "{:?}",
+        d.reasons
+    );
     let silent = vec![vec![0.0; 1440]; 2];
     let d = null::compare(&case, &silent, &silent);
     assert!(d.pass && d.warnings[0].contains("silent"), "{d:?}");
@@ -369,6 +382,19 @@ fn an_instrument_case_plays_notes_and_no_stimulus() {
     let notes = super::case::notes(4.0);
     assert_eq!(notes.len(), 5);
     assert!(notes.iter().all(|n| n.off_s > n.on_s && n.off_s <= 4.0));
+    // A DAW plays the notes as MIDI, velocity k/127: the reference must
+    // play the same velocities, or no instrument nulls in any host.
+    for n in &notes {
+        let k = (n.velocity * 127.0).round();
+        assert_eq!(
+            n.velocity,
+            k / 127.0,
+            "key {} velocity {}",
+            n.key,
+            n.velocity
+        );
+        assert!((1.0..=127.0).contains(&k));
+    }
     let mut case = tiny_case(Budget::default(), 0);
     case.inputs = 0;
     assert!(case.input().is_empty());

@@ -106,11 +106,19 @@ pub fn compare(case: &Case, reference: &[Vec<f32>], bounce: &[Vec<f32>]) -> Diff
         ));
         return diff;
     }
-    let non_finite = bounce.iter().flatten().filter(|s| !s.is_finite()).count();
-    if non_finite > 0 {
+    let non_finite = |w: &[Vec<f32>]| w.iter().flatten().filter(|s| !s.is_finite()).count();
+    let (in_reference, in_bounce) = (non_finite(reference), non_finite(bounce));
+    if in_reference > 0 {
         diff.reasons.push(format!(
-            "the bounce has {non_finite} NaN or infinite samples"
+            "the reference has {in_reference} NaN or infinite samples: the plugin makes them in stave-host too"
         ));
+    }
+    if in_bounce > 0 {
+        diff.reasons.push(format!(
+            "the bounce has {in_bounce} NaN or infinite samples"
+        ));
+    }
+    if in_reference + in_bounce > 0 {
         return diff;
     }
     let needed = case.stimulus_frames() as usize;

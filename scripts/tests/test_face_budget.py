@@ -207,6 +207,11 @@ class Gate(unittest.TestCase):
         self.assertIn('ci/face-budget.sh', all_steps['face-budget'])
         self.assertIn('face-budget', needs(all_steps['land']))
 
+    def test_the_ratio_decides_on_the_gate(self):
+        # Stage 2: land-ba5577bd's face-budget, the first on stave-gate-1,
+        # resolved main/main (1.022) and saw the injected regression (1.954).
+        self.assertIn('FACE_BUDGET_ENFORCE: "1"', steps()['face-budget'])
+
     def test_main_and_the_candidate_build_in_separate_target_directories(self):
         # Cargo names both sides' artifacts alike; in one target directory
         # the candidate's build found main's binary fresh and the gate

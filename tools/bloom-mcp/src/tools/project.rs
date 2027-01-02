@@ -45,6 +45,21 @@ pub fn tools() -> Vec<Tool> {
         )
         .destructive(),
         Tool::new(
+            "import_dawproject",
+            "Import DAWproject",
+            "Create a new Bloom project from a .dawproject file (the open interchange format Bitwig Studio, Studio One and others save) and open it, replacing the open project (save it first if it matters). Tracks, groups, returns and sends, the mixer, audio and MIDI clips with fades, notes, tempo and meter, volume/pan/send automation and VST3/CLAP plugins with their state are mapped; audio is copied into the project. Everything that did not map exactly is returned as report and saved as Import report.txt in the project.",
+            object(&[("file", string("Absolute path of the .dawproject file.")), ("into", string("Absolute folder to create the new project in (default ~/Music/Bitdepth)."))], &["file"]),
+            import_dawproject,
+        )
+        .destructive(),
+        Tool::new(
+            "export_dawproject",
+            "Export DAWproject",
+            "Write the open project as a .dawproject file (the open interchange format Bitwig Studio, Studio One and others open), with its audio and plugin states inside. Tracks, groups, returns and sends, the mixer, audio and MIDI clips with fades, notes with their expression, tempo and meter, volume/pan/send automation and VST3/CLAP/AU plugins are written; everything that could not be is returned as report.",
+            object(&[("file", string("Absolute path for the .dawproject file (default: Exports/<project>.dawproject)."))], &[]),
+            export_dawproject,
+        ),
+        Tool::new(
             "open_project",
             "Open project",
             "Open an existing Bloom project folder (one holding session.json), replacing the open project (unsaved changes are discarded).",
@@ -174,6 +189,22 @@ fn import_ableton_set(b: &mut Bloom, a: &Value) -> Result<Value, String> {
         query.push(("into", absolute(&into)?));
     }
     b.post("/api/project/import-als", &query)
+}
+
+fn import_dawproject(b: &mut Bloom, a: &Value) -> Result<Value, String> {
+    let mut q = vec![("file", absolute(&need_text(a, "file")?)?)];
+    if let Some(into) = text(a, "into")? {
+        q.push(("into", absolute(&into)?));
+    }
+    b.post("/api/project/import-dawproject", &q)
+}
+
+fn export_dawproject(b: &mut Bloom, a: &Value) -> Result<Value, String> {
+    let mut q = Vec::new();
+    if let Some(file) = text(a, "file")? {
+        q.push(("file", absolute(&file)?));
+    }
+    b.post("/api/project/export-dawproject", &q)
 }
 
 fn save_project(b: &mut Bloom, a: &Value) -> Result<Value, String> {

@@ -1,0 +1,5 @@
+Items to review after import
+
+- Track ‘Track 1’: release velocity of 8 notes not kept (Bloom stores note-on velocity only).
+- Track ‘Track 2’: release velocity of 8 notes not kept (Bloom stores note-on velocity only).
+- Track ‘Track 3’: release velocity of 8 notes not kept (Bloom stores note-on velocity only).

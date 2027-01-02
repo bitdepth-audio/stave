@@ -167,14 +167,13 @@ class Gates(unittest.TestCase):
         self.assertIn('_build/verify_site.py', verify)
         self.assertIn('cd holiday && node --test', verify)
 
-    def test_gates_share_one_image(self):
-        # A gate naming an image ctrl does not have is refused before it
-        # starts: land-web named ctrl:image/stave-ci before the image existed
-        # and refused every bitdepth.audio entry (land-web-fd1c3417,
-        # m-b1a0c104). The gates move to stave-ci together, once it exists.
-        image = re.compile(r'^\s+image: (\{.*\})$', re.M)
-        images = {gate: image.findall(path.read_text()) for gate, path in GATES.items()}
-        self.assertEqual(len({i for found in images.values() for i in found}), 1, images)
+    def test_land_web_finds_the_baked_chromium(self):
+        # A run gets the step's env, not the image's ENV: without this the
+        # perf budget looked in ~/.cache/ms-playwright (land-web-47cb9290).
+        baked = re.search(r'^ENV PLAYWRIGHT_BROWSERS_PATH=(\S+)$',
+                          (ROOT / 'ci/image/Dockerfile').read_text(), re.M).group(1)
+        self.assertIn(f'env: {{PLAYWRIGHT_BROWSERS_PATH: {baked}}}',
+                      steps(GATES['web'])['verify'])
 
 
 class WorkBranches(unittest.TestCase):

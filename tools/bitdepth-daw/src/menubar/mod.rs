@@ -174,6 +174,8 @@ pub fn tree() -> Vec<Menu> {
                 Run(C::ImportAls),
                 Run(C::Export),
                 Run(C::ExportMidi),
+                Run(C::ImportDawproject),
+                Run(C::ExportDawproject),
                 Sep,
                 Run(C::RevealProject),
                 Run(C::RevealBackups),

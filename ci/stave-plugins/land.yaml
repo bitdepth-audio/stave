@@ -20,7 +20,8 @@
 instances:
   stave-plugins-gate-1:
     kind: container
-    image: {image: "ctrl:image/session", channel: stable}
+    # ci/tools.sh's pins baked in (ci/image/); github-runner.yaml runs on it too.
+    image: {image: "ctrl:image/stave-ci", channel: stable}
     resources:
       requests: {cpuMillis: 8000, memoryBytes: 8589934592, diskBytes: 32212254720}
       limits: {cpuMillis: 8000, memoryBytes: 12884901888, diskBytes: 32212254720, processes: 20000}
@@ -40,6 +41,7 @@ instances:
           - objects.githubusercontent.com
           - snapshot.ubuntu.com
           - static.rust-lang.org
+          - www.reaper.fm
           - pypi.org
           - files.pythonhosted.org
           - raw.githubusercontent.com
