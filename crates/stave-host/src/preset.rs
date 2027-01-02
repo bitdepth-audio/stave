@@ -100,8 +100,10 @@ pub fn load<I: Instance + ?Sized>(inst: &mut I, path: &Path) -> Result<(), Prese
 /// as `<dir>/<vendor>/<plugin>/<program>.vstpreset`, the folder a VST3
 /// host saves the plugin's user presets in and stave-clap's preset
 /// discovery lists: the program is selected, and its state is what the
-/// plugin's own `getState` returns. Returns the files written, in
-/// program order.
+/// plugin's own `getState` returns. Each program starts from the state
+/// `inst` came in with, so a program that leaves a param unnamed keeps
+/// that param's starting value, not the previous program's. Returns the
+/// files written, in program order.
 pub fn export_programs<I: Instance + ?Sized>(
     inst: &mut I,
     dir: &Path,
@@ -113,8 +115,10 @@ pub fn export_programs<I: Instance + ?Sized>(
     };
     let folder = dir.join(file_name(vendor)).join(file_name(plugin));
     std::fs::create_dir_all(&folder)?;
+    let start = inst.save_state()?;
     let mut written = Vec::with_capacity(program.step_names.len());
     for (index, name) in program.step_names.iter().enumerate() {
+        inst.load_state(&start)?;
         inst.set_param(&program.name, index as f64)
             .map_err(|e| std::io::Error::other(e.to_string()))?;
         let path = folder.join(format!("{}.vstpreset", file_name(name)));
@@ -142,10 +146,14 @@ mod tests {
     use crate::instance::Layout;
     use crate::param::{Param, ParamError, ParamFlags, ParamId};
 
-    /// Two programs; the state is the selected program's name.
+    /// Two programs; the state is the selected program's name, then
+    /// `+warm` while the warm flag is on.
     struct Programs {
         program: usize,
         class: Option<ClassId>,
+        /// Set by "Warm / Dark" and left alone by "Bright", which names
+        /// no value for it: a partial program, as factory presets are.
+        warm: bool,
     }
 
     const NAMES: [&str; 2] = ["Warm / Dark", "Bright"];
@@ -180,16 +188,23 @@ mod tests {
         }
         fn set_param(&mut self, _: &str, value: f64) -> Result<(), ParamError> {
             self.program = value as usize;
+            self.warm |= self.program == 0;
             Ok(())
         }
         fn save_state(&mut self) -> Result<Vec<u8>, StateError> {
-            Ok(NAMES[self.program].as_bytes().to_vec())
+            let warm = if self.warm { "+warm" } else { "" };
+            Ok(format!("{}{warm}", NAMES[self.program]).into_bytes())
         }
         fn load_state(&mut self, bytes: &[u8]) -> Result<(), StateError> {
+            let (name, warm) = match bytes.strip_suffix(b"+warm") {
+                Some(name) => (name, true),
+                None => (bytes, false),
+            };
             self.program = NAMES
                 .iter()
-                .position(|n| n.as_bytes() == bytes)
+                .position(|n| n.as_bytes() == name)
                 .ok_or(StateError::Unreadable { bytes: bytes.len() })?;
+            self.warm = warm;
             Ok(())
         }
         fn preset_class(&self) -> Option<ClassId> {
@@ -207,6 +222,7 @@ mod tests {
         let mut inst = Programs {
             program: 0,
             class: Some(class()),
+            warm: false,
         };
         let files = export_programs(&mut inst, &dir, "Bitdepth Audio", "Demo: Synth").unwrap();
         let folder = dir.join("Bitdepth Audio").join("Demo_ Synth");
@@ -217,14 +233,16 @@ mod tests {
                 folder.join("Bright.vstpreset")
             ]
         );
-        for (file, name) in files.iter().zip(NAMES) {
+        // Each program as a fresh instance selects it: "Bright" names
+        // no warmth, so it must not carry the warmth "Warm / Dark" left.
+        for (file, state) in files.iter().zip(["Warm / Dark+warm", "Bright"]) {
             let preset = VstPreset::parse(&std::fs::read(file).unwrap()).unwrap();
             assert!(preset.class_id.same(&class()));
-            assert_eq!(preset.component(), Some(name.as_bytes()));
+            assert_eq!(preset.component(), Some(state.as_bytes()));
             assert_eq!(preset.controller(), None);
         }
         load(&mut inst, &files[0]).unwrap();
-        assert_eq!(inst.program, 0);
+        assert_eq!((inst.program, inst.warm), (0, true));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -243,6 +261,7 @@ mod tests {
         let mut other = Programs {
             program: 0,
             class: Some(class()),
+            warm: false,
         };
         assert!(matches!(
             load(&mut other, &path),
@@ -255,6 +274,7 @@ mod tests {
         let mut replacement = Programs {
             program: 0,
             class: Some(ClassId::vst2_replacement(fx_id, "Programs")),
+            warm: false,
         };
         assert!(matches!(
             load(&mut replacement, &path),
@@ -268,6 +288,7 @@ mod tests {
         let mut inst = Programs {
             program: 1,
             class: None,
+            warm: false,
         };
         let path = std::env::temp_dir().join("stave-never-written.vstpreset");
         assert!(matches!(
