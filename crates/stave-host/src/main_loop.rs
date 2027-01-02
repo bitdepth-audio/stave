@@ -707,7 +707,6 @@ mod tests {
     mod fds {
         use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
-        use super::super::*;
         use super::*;
 
         fn pipe() -> (OwnedFd, OwnedFd) {
