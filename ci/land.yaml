@@ -37,6 +37,8 @@ instances:
     # ci/tools.sh's downloads: ALSA, rustup and the toolchains, and GitHub
     # release assets (github.com redirects them). ctrl refuses any host an
     # instance does not declare (m-01a2c96f); scripts/tests/test_egress.py.
+    # And stave-plugins' scripts/prepare.sh: pip's index and wheels for
+    # Splinter's venv, and its sample origins (m-01a2d52c).
     egress:
       declared:
         hosts:
@@ -45,6 +47,9 @@ instances:
           - objects.githubusercontent.com
           - snapshot.ubuntu.com
           - static.rust-lang.org
+          - pypi.org
+          - files.pythonhosted.org
+          - raw.githubusercontent.com
 steps:
   checkout:
     instance: stave-gate-1

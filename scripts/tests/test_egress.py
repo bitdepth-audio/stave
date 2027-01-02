@@ -10,6 +10,15 @@ work-e472fa94's `checks` (m-b1a0c106) exited 22 at `ci/tools.sh install
 alsa` with curl's 403, and the agent's own attempts raised the
 egress-refused alert m-01a2c96f (2026-12-31). Each instance of a pipeline
 that runs `ci/tools.sh install` now declares those hosts.
+
+stave-plugins' scripts/prepare.sh (its Splinter one-shots) makes a venv
+with pip from pypi.org, whose wheels come from files.pythonhosted.org, and
+fetches the sample origins from raw.githubusercontent.com. The venv lives
+in the instance's cache, so a warm gate reached none of them; unpinned
+(83cbacd6), land-9a7dedba's `plugins` ran cold and exited 1 at the pip
+install, raising egress-refused m-01a2d52c (2027-01-02). Each instance of
+a pipeline that runs prepare.sh, itself or through ci/plugins.sh, declares
+those hosts too.
 """
 from pathlib import Path
 import re
@@ -21,6 +30,9 @@ TOOLS = ROOT / 'ci' / 'tools.sh'
 REDIRECTS = {
     'github.com': {'release-assets.githubusercontent.com', 'objects.githubusercontent.com'},
 }
+# scripts/prepare.sh's hosts in stave-plugins (scripts/splinter-samples.sh
+# and plugins/splinter/tools/samples.py), another repository, so listed.
+PREPARE_HOSTS = {'pypi.org', 'files.pythonhosted.org', 'raw.githubusercontent.com'}
 
 
 def tools_hosts():
@@ -34,6 +46,12 @@ def installers():
     """The pipeline files with a step that runs `ci/tools.sh install`."""
     return [p for p in sorted((ROOT / 'ci').rglob('*.yaml'))
             if re.search(r'tools\.sh,? install', p.read_text())]
+
+
+def preparers():
+    """The pipeline files with a step that runs stave-plugins' scripts/prepare.sh."""
+    return [p for p in sorted((ROOT / 'ci').rglob('*.yaml'))
+            if re.search(r'ci/plugins\.sh|scripts/prepare\.sh', p.read_text())]
 
 
 def instances(path):
@@ -74,6 +92,17 @@ class Egress(unittest.TestCase):
                 with self.subTest(pipeline=str(path.relative_to(ROOT)), instance=name):
                     self.assertIsNotNone(hosts, 'declares no egress hosts')
                     self.assertFalse(need - hosts, 'missing egress hosts')
+
+    def test_preparers_found(self):
+        names = {str(p.relative_to(ROOT)) for p in preparers()}
+        self.assertTrue({'ci/land.yaml', 'ci/stave-plugins/land.yaml'} <= names, names)
+
+    def test_every_preparer_declares_prepare_hosts(self):
+        for path in preparers():
+            for name, hosts in instances(path).items():
+                with self.subTest(pipeline=str(path.relative_to(ROOT)), instance=name):
+                    self.assertIsNotNone(hosts, 'declares no egress hosts')
+                    self.assertFalse(PREPARE_HOSTS - hosts, 'missing egress hosts')
 
 
 if __name__ == '__main__':
