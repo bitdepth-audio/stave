@@ -550,7 +550,7 @@ impl PluginHost {
 
 /// Move each insert's waiting automation onto its track, for the
 /// parameters its now-loaded plugin lists (see
-/// [`crate::session::TrackData::place_automation`]); UI thread, beside the
+/// [`crate::session::Track::place_automation`]); UI thread, beside the
 /// restore of its values. Tracks with nothing to place are left shared.
 /// True if any moved.
 pub fn place_automation(tracks: &mut crate::session::Tracks, labels: &AllLabels) -> bool {
