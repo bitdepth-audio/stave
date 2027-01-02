@@ -10,14 +10,14 @@ it does not write into an existing project.
 The first implementation maps arrangement audio and MIDI tracks, group and
 return tracks, group parentage, track name/colour/mute/solo, volume and pan,
 clip position, MIDI notes (pitch from each `KeyTrack`), audio clip
-transpose/detune and static clip gain, sends to return tracks, track volume
-and pan automation, and the first tempo and meter. Audio is copied beside the new session under
-`Samples/Imported/`. Audio clip duration and source offset are converted from
-beats to seconds at the imported tempo; the song start remains in beats.
+transpose/detune, static clip gain and fades, sends to return tracks, track volume
+and pan automation, plug-in parameter automation, and the first tempo and meter. Audio is copied beside the new session under
+`Samples/Imported/`. Audio clip duration, source offset and fade lengths (`FadeInLength`,
+`FadeOutLength`) are converted from beats to seconds at the imported tempo; the song start remains in beats.
 
 The report names material that needs review: missing media, warped clips,
-clip fades, later tempo or meter changes, Session View clips, automation
-of anything but track volume and pan, racks, VST2 plugins, devices with no
+curved clip fades (made straight), later tempo or meter changes, Session View clips, automation
+of anything but track volume and pan and plug-in parameters, racks, VST2 plugins, devices with no
 installed match, and device state that cannot be mapped. Unmapped
 material is not silently described as imported.
 
@@ -81,7 +81,23 @@ A plug-in that isn't installed, a VST2 plug-in and a rack (Live's
 report line each. The importer doesn't look inside a rack, so a nested
 plug-in's id is never taken for the rack's.
 
-Automation of plug-in parameters isn't imported. Bloom's plug-in lanes name
-a parameter by its position, and only the loaded plug-in can turn Live's
-`ParameterId` into that position. Each such envelope is counted in the
-report.
+## Plug-in parameter automation
+
+An envelope whose `PointeeId` is a plug-in parameter's `AutomationTarget`
+is kept on that insert by the parameter's `ParameterId`
+(`Insert.automation` in the session; Live writes the values normalized
+0…1). Bloom's plug-in lanes name a parameter by its position, which only
+the loaded plug-in knows. When the plug-in opens, on the UI thread in the
+same pass that restores its values, each ID it lists moves onto the track
+as that parameter's lane, and the next save stores the lane. An ID the
+plug-in doesn't list stays on the insert, through saves, until a version
+that lists it loads. The insert's panel says how many lanes wait. For a
+plug-in that isn't installed, the report says its envelopes wait for it.
+A lane that already has an envelope keeps it. Nothing of this runs on the
+audio thread.
+
+DAWproject import takes plug-in automation the same way (by `parameterID`),
+and DAWproject export names a loaded plug-in's lanes by the plug-in's own
+parameter ID. It also writes envelopes that are still waiting. Automation
+of an unloaded plug-in's lane is reported, because Bloom can't name the
+parameter.

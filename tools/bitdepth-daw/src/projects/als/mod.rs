@@ -1159,11 +1159,47 @@ fn map_clips(source: &Element, track: &mut Track, report: &mut Report, tempo: f6
                 report.add(format!("Track ‘{}’, clip ‘{name}’: warped audio was placed un-warped at its original timing.", track.name));
             }
         }
-        if source_clip.child("Fades").is_some() {
-            report.add(format!(
-                "Track ‘{}’, clip ‘{name}’: fade curve details need review.",
-                track.name
-            ));
+        if let (false, Some(fades)) = (is_midi, source_clip.child("Fades")) {
+            // Live's fade lengths are beats; an audio clip's are seconds.
+            let beats = |field: &str| {
+                fades
+                    .child(field)
+                    .and_then(Element::text_or_value)
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .filter(|v| v.is_finite() && *v > 0.0)
+                    .map_or(0.0, |v| v * seconds_per_beat)
+            };
+            let (fade_in, fade_out) = (beats("FadeInLength"), beats("FadeOutLength"));
+            // Fades longer than the clip share it in proportion.
+            let scale = if fade_in + fade_out > clip.length && clip.length > 0.0 {
+                clip.length / (fade_in + fade_out)
+            } else {
+                1.0
+            };
+            clip.fade_in = fade_in * scale;
+            clip.fade_out = fade_out * scale;
+            for (which, length, curve) in [
+                ("fade in", fade_in, ["FadeInCurveSkew", "FadeInCurveSlope"]),
+                (
+                    "fade out",
+                    fade_out,
+                    ["FadeOutCurveSkew", "FadeOutCurveSlope"],
+                ),
+            ] {
+                let curved = curve.iter().any(|field| {
+                    fades
+                        .child(field)
+                        .and_then(Element::text_or_value)
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .is_some_and(|v| v != 0.0)
+                });
+                if length > 0.0 && curved {
+                    report.add(format!(
+                        "Track ‘{}’, clip ‘{name}’: its {which}’s curve was made straight (Bloom’s fades are linear).",
+                        track.name
+                    ));
+                }
+            }
         }
         if source_clip.child("Gain").is_some() && clip_gain.is_none() {
             report.add(format!(
@@ -1387,6 +1423,36 @@ mod tests {
         let imported = map(&read(xml).unwrap());
         let gain_db = imported.session.tracks[0].clips[0].gain_db;
         assert!((gain_db - 20.0 * 0.5f32.log10()).abs() < 0.001);
+    }
+
+    #[test]
+    fn maps_audio_clip_fades_from_beats_to_seconds() {
+        // At 120 BPM a beat is 0.5 s: a 0.25-beat fade in, a 1-beat fade out.
+        let xml = br#"<Ableton MajorVersion="5" MinorVersion="11.0_433"><LiveSet><MasterTrack><DeviceChain><Mixer><Tempo><Manual Value="120"/></Tempo></Mixer></DeviceChain></MasterTrack><Tracks>
+            <AudioTrack><Name><EffectiveName Value="Audio"/></Name><ArrangerAutomation><Events>
+              <AudioClip><Name Value="Take"/><CurrentStart Value="0"/><CurrentEnd Value="4"/>
+                <Fades><FadeInLength Value="0.25"/><FadeOutLength Value="1"/><FadeInCurveSkew Value="0"/><FadeInCurveSlope Value="0"/><FadeOutCurveSkew Value="0"/><FadeOutCurveSlope Value="0.5"/></Fades>
+                <SampleRef><FileRef><RelativePath Value="take.wav"/></FileRef></SampleRef></AudioClip>
+              <AudioClip><Name Value="Short"/><CurrentStart Value="4"/><CurrentEnd Value="5"/>
+                <Fades><FadeInLength Value="1"/><FadeOutLength Value="1"/></Fades>
+                <SampleRef><FileRef><RelativePath Value="take.wav"/></FileRef></SampleRef></AudioClip>
+            </Events></ArrangerAutomation></AudioTrack>
+        </Tracks></LiveSet></Ableton>"#;
+        let imported = map(&read(xml).unwrap());
+        assert_eq!(imported.session.transport.tempo, 120.0);
+        let clips = &imported.session.tracks[0].clips;
+        assert_eq!((clips[0].fade_in, clips[0].fade_out), (0.125, 0.5));
+        assert_eq!(
+            (clips[1].fade_in, clips[1].fade_out),
+            (0.25, 0.25),
+            "fades longer than the clip share it"
+        );
+        let report = imported.report.items.join("\n");
+        assert!(
+            report.contains("Track ‘Audio’, clip ‘Take’: its fade out’s curve was made straight (Bloom’s fades are linear)."),
+            "{report}"
+        );
+        assert!(!report.contains("clip ‘Short’"), "{report}");
     }
 
     #[test]
