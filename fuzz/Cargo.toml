@@ -20,6 +20,7 @@ libfuzzer-sys = "0.4"
 stave-core = { path = "../crates/stave-core" }
 stave-host = { path = "../crates/stave-host" }
 stave-clap = { path = "../crates/stave-clap" }
+stave-preset = { path = "../crates/stave-preset" }
 stave-raster = { path = "../crates/stave-raster" }
 stave-ui = { path = "../crates/stave-ui" }
 stave-tilt-vst3 = { path = "../examples/tilt" }
@@ -61,6 +62,13 @@ bench = false
 [[bin]]
 name = "clap_events"
 path = "fuzz_targets/clap_events.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "preset_parse"
+path = "fuzz_targets/preset_parse.rs"
 test = false
 doc = false
 bench = false
