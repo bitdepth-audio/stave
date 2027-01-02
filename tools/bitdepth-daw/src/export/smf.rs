@@ -90,6 +90,8 @@ pub fn encode(session: &Session) -> (Vec<u8>, Report) {
     });
     chunk(b"MTrk", &track(&mut meta), &mut out);
 
+    let tempo = session.transport.tempo;
+    let ticks = |beat: f64| (beat.max(0.0) * f64::from(PPQ)).round() as u32;
     let (mut notes, mut dropped) = (0, 0);
     for (channel, t) in midi.iter().enumerate() {
         let mut events = Vec::new();
@@ -102,40 +104,39 @@ pub fn encode(session: &Session) -> (Vec<u8>, Report) {
             order: 0,
             bytes: named,
         });
+        let ch = (channel % 16) as u8;
+        let control = |kind: ExprKind, value: f32| match kind {
+            ExprKind::Cc(cc) => vec![0xb0 | ch, cc, (value.clamp(0.0, 1.0) * 127.0).round() as u8],
+            ExprKind::Pressure => vec![0xd0 | ch, (value.clamp(0.0, 1.0) * 127.0).round() as u8],
+            ExprKind::PitchBend => {
+                let value = ((value.clamp(-1.0, 1.0) + 1.0) * 8191.5).round() as u16;
+                vec![0xe0 | ch, (value & 0x7f) as u8, ((value >> 7) & 0x7f) as u8]
+            }
+        };
+        // What each clip plays (see `plugins::timed`): its window, cut at its end.
         for clip in &t.clips {
-            for expr in &clip.expression {
-                let tick = ((clip.start + expr.beat - clip.offset).max(0.0) * f64::from(PPQ))
-                    .round() as u32;
-                let ch = (channel % 16) as u8;
-                let bytes = match expr.kind {
-                    ExprKind::Cc(cc) => vec![
-                        0xb0 | ch,
-                        cc,
-                        (expr.value.clamp(0.0, 1.0) * 127.0).round() as u8,
-                    ],
-                    ExprKind::Pressure => vec![
-                        0xd0 | ch,
-                        (expr.value.clamp(0.0, 1.0) * 127.0).round() as u8,
-                    ],
-                    ExprKind::PitchBend => {
-                        let value = ((expr.value.clamp(-1.0, 1.0) + 1.0) * 8191.5).round() as u16;
-                        vec![0xe0 | ch, (value & 0x7f) as u8, ((value >> 7) & 0x7f) as u8]
-                    }
-                };
+            for (at, x) in clip.played_expression(tempo) {
                 events.push(Event {
-                    tick,
+                    tick: ticks(at),
                     order: 1,
-                    bytes,
+                    bytes: control(x.kind, x.value),
                 });
             }
-            for n in &clip.notes {
+            if clip.held_at_end(tempo) {
+                events.push(Event {
+                    tick: ticks(clip.end(tempo)),
+                    order: 1,
+                    bytes: control(ExprKind::SUSTAIN, 0.0),
+                });
+            }
+            for (at, len, n) in clip.played(tempo) {
+                let (start, end) = (ticks(at), ticks(at + len));
+                if end <= start {
+                    continue;
+                }
                 if n.tuning != 0.0 || n.expressive() {
                     dropped += 1;
                 }
-                let start =
-                    ((clip.start + n.beat - clip.offset).max(0.0) * f64::from(PPQ)).round() as u32;
-                let end = (f64::from(start) + n.len.max(0.0) * f64::from(PPQ)).round() as u32;
-                let ch = (channel % 16) as u8;
                 let velocity = (n.velocity.clamp(0.0, 1.0) * 127.0).round() as u8;
                 events.push(Event {
                     tick: start,
@@ -166,7 +167,11 @@ pub fn encode(session: &Session) -> (Vec<u8>, Report) {
 mod tests {
     use super::*;
 
-    fn read_exported_notes(bytes: &[u8]) -> Vec<(usize, u32, u32, u8, u8)> {
+    type Notes = Vec<(usize, u32, u32, u8, u8)>;
+
+    /// The notes (track, on tick, off tick, key, velocity) and control
+    /// changes (track, tick, controller, value) in an exported file.
+    fn read_exported(bytes: &[u8]) -> (Notes, Vec<(usize, u32, u8, u8)>) {
         fn read_vlq(bytes: &[u8], at: &mut usize) -> u32 {
             let mut out = 0;
             loop {
@@ -179,7 +184,7 @@ mod tests {
             }
         }
         let mut at = 14;
-        let mut result = Vec::new();
+        let (mut result, mut controls) = (Vec::new(), Vec::new());
         let mut track_no = 0;
         while at < bytes.len() {
             assert_eq!(&bytes[at..at + 4], b"MTrk");
@@ -211,6 +216,9 @@ mod tests {
                         let (start, k, v) = active.remove(i);
                         result.push((track_no, start, tick, k, v));
                     }
+                } else if status & 0xf0 == 0xb0 {
+                    controls.push((track_no, tick, bytes[at], bytes[at + 1]));
+                    at += 2;
                 } else {
                     at += if status & 0xf0 == 0xc0 || status & 0xf0 == 0xd0 {
                         1
@@ -222,7 +230,11 @@ mod tests {
             at = end;
             track_no += 1;
         }
-        result
+        (result, controls)
+    }
+
+    fn read_exported_notes(bytes: &[u8]) -> Notes {
+        read_exported(bytes).0
     }
 
     #[test]
@@ -244,7 +256,7 @@ mod tests {
             file: String::new(),
             start: 2.0,
             offset: 0.0,
-            length: 1.0,
+            length: 4.0,
             fade_in: 0.0,
             fade_out: 0.0,
             notes: notes.into(),
@@ -277,5 +289,55 @@ mod tests {
                 (1, 1440, 2520, 67, 95),
             ]
         );
+    }
+
+    #[test]
+    fn exports_what_a_trimmed_clip_plays_cut_at_its_end() {
+        let mut s = Session::default();
+        s.transport.tempo = 120.0;
+        let mut t = crate::session::Track::new(1, Kind::Midi, "Keys".into());
+        let cc = |beat, kind, value| crate::session::Expr { beat, kind, value };
+        t.clips.push(crate::session::Clip {
+            id: 1,
+            name: "Clip".into(),
+            file: String::new(),
+            // Song beats 4..6 show source beats 1..3.
+            start: 4.0,
+            offset: 1.0,
+            length: 2.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: vec![
+                crate::session::Note::new(0.5, 1.0, 60, 1.0), // trimmed off the front
+                crate::session::Note::new(1.0, 0.5, 62, 1.0),
+                crate::session::Note::new(2.5, 2.0, 64, 1.0), // cut at the clip's end
+                crate::session::Note::new(3.0, 1.0, 65, 1.0), // past its end
+                crate::session::Note::new(1.5, 0.0, 67, 1.0), // no length
+            ]
+            .into(),
+            expression: vec![
+                cc(0.5, ExprKind::MOD_WHEEL, 1.0), // trimmed off the front
+                cc(2.0, ExprKind::SUSTAIN, 1.0),   // still down at the end
+                cc(3.5, ExprKind::MOD_WHEEL, 1.0), // past its end
+            ],
+            transpose: 0,
+            detune: 0,
+        });
+        s.tracks.push(t);
+        let (bytes, report) = encode(&s);
+        let (notes, controls) = read_exported(&bytes);
+        assert_eq!(
+            notes,
+            vec![(1, 1920, 2160, 62, 127), (1, 2640, 2880, 64, 127)]
+        );
+        assert_eq!(report.notes, 2);
+        assert_eq!(controls, vec![(1, 2400, 64, 127), (1, 2880, 64, 0)]);
+        // At 120 bpm and 960 Hz a frame is a tick: the file holds what Bloom plays.
+        let (played, ..) = crate::plugins::timed(&s.tracks[0], 120.0, 960.0);
+        let played: Vec<_> = played
+            .iter()
+            .map(|n| (1, n.on as u32, n.off as u32, n.key, 127))
+            .collect();
+        assert_eq!(notes, played);
     }
 }

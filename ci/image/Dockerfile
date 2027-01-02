@@ -12,9 +12,11 @@
 # The build context is exactly ci/tools.sh and rust-toolchain.toml
 # (ci/image.yaml passes them), so the build input tag changes only with a pin.
 
-# The session image, by digest: the release of ctrl fad37593 (python3-venv),
-# ctrl:image/session's stable once its rollout verified it (`ctrl get ctrl:image/session`).
-ARG SESSION=box.tail44c8d6.ts.net:8080/cmd-ctrl/image/session@sha256:4b599b5fff2fdb59070c17e18f24bbdb0bd0766312c4037b1bca953205e8959b
+# The session image, by digest: ctrl:image/session's stable channel as of
+# 2027-01-02 (`ctrl get ctrl:image/session`). The registry drops a digest
+# once stable moves on, and the build then fails at FROM (image-5dc9627a):
+# bump this to the current stable.
+ARG SESSION=box.tail44c8d6.ts.net:8080/cmd-ctrl/image/session@sha256:7517a0f0fd61ff5242dae62539d15af43067aa357dd194a5df8505a2e5701ce1
 FROM ${SESSION}
 
 USER root
@@ -41,6 +43,6 @@ RUN env -i PATH=/usr/local/bin:/usr/bin:/bin CI_TOOLS=/tmp/none CI_TOOLS_BAKED=/
       bash -c 'set -eu; t=/opt/stave-ci/ci/tools.sh; \
         bash $t run sh -c "cargo --version && cargo clippy --version && cargo deny --version && cargo machete --version && cmake --version && clap-validator --version && test -x \"\$VALIDATOR\" && pkg-config --modversion alsa"; \
         bash $t run --rust "$(sed -n "s/^MSRV=//p" $t)" cargo --version; \
-        /opt/stave-ci/tools/actions-runner-*/bin/Runner.Listener --version; \
+        bash $t runner --version; \
         python3 -m venv /tmp/venv-check && rm -rf /tmp/venv-check; \
         test ! -e /tmp/none'
