@@ -7,6 +7,12 @@ use super::Point;
 /// Segments the cursor walks forward before falling back to a binary search.
 const WALK: usize = 4;
 
+/// How far past a frame's beat a point still counts as on that frame, in
+/// frames. A point written at a frame's own position (seconds × tempo)
+/// rounds a hair either side of the beat the frame plays at; this
+/// keeps a step on its frame instead of a frame late.
+const SNAP: f64 = 1e-6;
+
 /// The index of the segment last evaluated (`points[seg] .. points[seg + 1]`).
 ///
 /// It is only a hint: every lookup checks it against the beat, walks a few
@@ -37,9 +43,11 @@ impl Segment {
         }
     }
 
+    /// Its value at `beat`; a beat just before it (within [`SNAP`]) is
+    /// its start.
     #[inline]
     fn at(&self, beat: f64) -> f32 {
-        let t = (beat - self.start) * self.inv_len;
+        let t = ((beat - self.start) * self.inv_len).max(0.0);
         (self.from + self.delta * self.warp.at(t)) as f32
     }
 }
@@ -62,8 +70,9 @@ impl Cursor {
         })
     }
 
-    /// Fill `out[f]` with the value of `points` at `start + f · step`.
-    /// False (and `out` untouched) if `points` is empty.
+    /// Fill `out[f]` with the value of `points` at `start + f · step`, a
+    /// point within [`SNAP`] of a frame after it counting as on it. False
+    /// (and `out` untouched) if `points` is empty.
     pub(crate) fn render(
         &mut self,
         points: &[Point],
@@ -76,9 +85,12 @@ impl Cursor {
         };
         let last = points[points.len() - 1];
         let beat_of = |f: usize| start + f as f64 * step;
+        // Where frame `f` stands for picking its segment.
+        let snap = step.abs() * SNAP;
+        let place = |f: usize| beat_of(f) + snap;
         let mut f = 0;
         while f < out.len() {
-            let beat = beat_of(f);
+            let beat = place(f);
             if beat.is_nan() || beat < first.beat {
                 out[f] = first.value;
                 f += 1;
@@ -95,11 +107,11 @@ impl Cursor {
                 let seg = Segment::new(a, b);
                 // `find` guarantees the first frame is inside; stop at the edge.
                 while f < out.len() {
-                    let beat = beat_of(f);
+                    let beat = place(f);
                     if beat.is_nan() || beat < a.beat || beat >= b.beat {
                         break;
                     }
-                    out[f] = seg.at(beat);
+                    out[f] = seg.at(beat_of(f));
                     f += 1;
                 }
             }
