@@ -11,14 +11,12 @@ alsa` with curl's 403, and the agent's own attempts raised the
 egress-refused alert m-01a2c96f (2026-12-31). Each instance of a pipeline
 that runs `ci/tools.sh install` now declares those hosts.
 
-stave-plugins' scripts/prepare.sh (its Splinter one-shots) makes a venv
-with pip from pypi.org, whose wheels come from files.pythonhosted.org, and
-fetches the sample origins from raw.githubusercontent.com. The venv lives
-in the instance's cache, so a warm gate reached none of them; unpinned
-(83cbacd6), land-9a7dedba's `plugins` ran cold and exited 1 at the pip
-install, raising egress-refused m-01a2d52c (2027-01-02). Each instance of
-a pipeline that runs prepare.sh, itself or through ci/plugins.sh, declares
-those hosts too.
+The same holds for stave-plugins' scripts/prepare.sh, which both landing
+gates run (stave's through ci/plugins.sh): its scripts/splinter-samples.sh
+pip-installs numpy and soundfile from PyPI and fetches Splinter's sources
+from raw.githubusercontent.com. A warm cache hid it until the gates were
+unpinned; land-41e04edd then ran cold and exited 1 at `plugins` with a
+403 on /simple/numpy/ (m-01a2d45b, 2027-01-02).
 """
 from pathlib import Path
 import re
@@ -30,9 +28,6 @@ TOOLS = ROOT / 'ci' / 'tools.sh'
 REDIRECTS = {
     'github.com': {'release-assets.githubusercontent.com', 'objects.githubusercontent.com'},
 }
-# scripts/prepare.sh's hosts in stave-plugins (scripts/splinter-samples.sh
-# and plugins/splinter/tools/samples.py), another repository, so listed.
-PREPARE_HOSTS = {'pypi.org', 'files.pythonhosted.org', 'raw.githubusercontent.com'}
 
 
 def tools_hosts():
@@ -40,18 +35,21 @@ def tools_hosts():
     for host in list(hosts):
         hosts |= REDIRECTS.get(host, set())
     return hosts
+# scripts/prepare.sh's downloads in bitdepth-audio/stave-plugins (pip's index
+# and its wheels, and samples.py's raw_url).
+PREPARE_HOSTS = {'pypi.org', 'files.pythonhosted.org', 'raw.githubusercontent.com'}
+
+
+def preparers():
+    """The pipeline files with a step that runs stave-plugins' scripts/prepare.sh."""
+    return [p for p in sorted((ROOT / 'ci').rglob('*.yaml'))
+            if re.search(r'scripts/prepare\.sh|ci/plugins\.sh', p.read_text())]
 
 
 def installers():
     """The pipeline files with a step that runs `ci/tools.sh install`."""
     return [p for p in sorted((ROOT / 'ci').rglob('*.yaml'))
             if re.search(r'tools\.sh,? install', p.read_text())]
-
-
-def preparers():
-    """The pipeline files with a step that runs stave-plugins' scripts/prepare.sh."""
-    return [p for p in sorted((ROOT / 'ci').rglob('*.yaml'))
-            if re.search(r'ci/plugins\.sh|scripts/prepare\.sh', p.read_text())]
 
 
 def instances(path):
@@ -99,7 +97,9 @@ class Egress(unittest.TestCase):
 
     def test_every_preparer_declares_prepare_hosts(self):
         for path in preparers():
-            for name, hosts in instances(path).items():
+            found = instances(path)
+            self.assertTrue(found, path)
+            for name, hosts in found.items():
                 with self.subTest(pipeline=str(path.relative_to(ROOT)), instance=name):
                     self.assertIsNotNone(hosts, 'declares no egress hosts')
                     self.assertFalse(PREPARE_HOSTS - hosts, 'missing egress hosts')

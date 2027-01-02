@@ -8,6 +8,7 @@
 #   ci/tools.sh install TOOL...   # into $CI_TOOLS, each version once
 #   ci/tools.sh run [--rust VERSION] COMMAND [ARG...]
 #   ci/tools.sh runner            # GitHub's actions/runner, once (ci/github-runner.yaml)
+#   ci/tools.sh runner --version  # its version, from the same writable copy
 #
 # `run` executes COMMAND with every installed tool on PATH, the pinned
 # toolchain's cargo and rustc first, the ALSA headers and library found
@@ -256,12 +257,20 @@ case "${1:-}" in
     exec "$@"
     ;;
   runner)
-    # The runner writes its configuration, logs and _work beside itself.
+    # The runner writes its configuration, logs and _work beside itself, even
+    # for --version, and the baked one is read-only to the run user.
+    # `runner --version` starts the same copy, prints its version and removes it.
     [[ -f "$RUNNER/.installed" ]] || { echo "ci/tools.sh: install actions-runner first" >&2; exit 2; }
-    [[ -n "${ACTIONS_RUNNER_INPUT_JITCONFIG:-}" ]] ||
+    [[ "${2:-}" == --version || -n "${ACTIONS_RUNNER_INPUT_JITCONFIG:-}" ]] ||
       { echo "ci/tools.sh: no just-in-time configuration (lend: [github-runner])" >&2; exit 2; }
     dir=$(mktemp -d "${TMPDIR:-/tmp}/actions-runner.XXXXXX")
     cp -a "$RUNNER/." "$dir"
+    chmod -R u+w "$dir"
+    if [[ "${2:-}" == --version ]]; then
+      "$dir/bin/Runner.Listener" --version
+      rm -rf "$dir"
+      exit 0
+    fi
     exec "$dir/run.sh"
     ;;
   *) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2 ;;

@@ -440,3 +440,30 @@ fn the_automated_param_is_the_first_a_host_can_move_continuously() {
     );
     assert!(super::case::automatable(&params[..7]).is_none());
 }
+
+#[test]
+fn a_ramp_survives_a_host_saving_its_envelope() {
+    // REAPER saves an envelope point in 8 decimals and a VST3 or a
+    // FloatParam holds it in an f32: each point must read back equal, or
+    // a feedback plugin (Smear) grows the lost bit into a failed null.
+    for (param, name) in [("hz", "grid-hz.case.json"), ("db", "grid-db.case.json")] {
+        let (_, case) = case_of("stage:filter/peak", json!({ "param": param }), name);
+        let a = case.automation.unwrap();
+        for p in &a.points {
+            let saved: f64 = format!("{:.8}", p.value).parse().unwrap();
+            assert_eq!(saved, p.value, "{param} at {}: 8 decimals", p.frame);
+            assert_eq!(
+                f64::from(p.value as f32),
+                p.value,
+                "{param} at {}: f32",
+                p.frame
+            );
+        }
+        let distinct = a
+            .points
+            .windows(2)
+            .filter(|w| w[0].value != w[1].value)
+            .count();
+        assert!(distinct > 16, "{param} still ramps: {distinct} steps");
+    }
+}

@@ -37,8 +37,8 @@ instances:
     # ci/tools.sh's downloads: ALSA, rustup and the toolchains, and GitHub
     # release assets (github.com redirects them). ctrl refuses any host an
     # instance does not declare (m-01a2c96f); scripts/tests/test_egress.py.
-    # And stave-plugins' scripts/prepare.sh: pip's index and wheels for
-    # Splinter's venv, and its sample origins (m-01a2d52c).
+    # Then stave-plugins' scripts/prepare.sh: PyPI (numpy, soundfile) and
+    # raw.githubusercontent.com (Splinter's sources), m-01a2d45b.
     egress:
       declared:
         hosts:
@@ -183,13 +183,15 @@ steps:
       workdir: /src/stave
       env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave/loom, RUSTFLAGS: "--cfg loom"}
   # A face's main-thread cost per live frame (stave-face tests/frame_budget.rs,
-  # m-ac441dae): its budget only gates in an optimised build, which
-  # linux-test's is not.
+  # m-ac441dae), relative to main's (ci/face-budget.sh, m-96fb69dd). It
+  # needs every other cargo step, so its rounds run alone on stave-gate-1.
+  # The absolute 8 ms still decides until the ratio's controls have passed
+  # here; then FACE_BUDGET_ENFORCE: "1" makes the ratio decide.
   face-budget:
     instance: stave-gate-1
-    needs: [tools]
+    needs: [file-sizes, view-bindings, plugin-rules, vocabulary, purity, golden-sizes, compat, offload-events, kani-list, script-tests, local-leaks, machine-paths, offload-reap, deps, portable, loom, plugins, msrv, linux-build, linux-tilt, linux-test, linux-doctest, windows-clippy, windows-clippy-standalone, windows-rustdoc, linux-clippy, linux-clippy-standalone, linux-rustdoc, validator-tools, validators-build, clap-validator, vst3-validator, exports, host-opens-bundle]
     run:
-      program: {program: command, argv: [bash, ci/tools.sh, run, cargo, test, -p, stave-face, --test, frame_budget, --release, --locked]}
+      program: {program: command, argv: [bash, ci/tools.sh, run, bash, ci/face-budget.sh]}
       workdir: /src/stave
       env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave/face-budget}
 
