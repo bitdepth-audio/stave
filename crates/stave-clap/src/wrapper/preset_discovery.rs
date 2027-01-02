@@ -3,10 +3,12 @@
 //!
 //! - the factory presets, a `PLUGIN` location (inside the binary, no
 //!   path): one preset per program, load key = the program index;
-//! - when the plugin has a VST3 build, the user VST3 preset folder for
-//!   it, a `FILE` location of `.vstpreset` files: a file is listed only
-//!   when it carries this plugin's VST3 class id, named from its `Info`
-//!   chunk (or its file name).
+//! - when the plugin has a VST3 build and the folder exists, the user
+//!   VST3 preset folder for it, a `FILE` location of `.vstpreset` files:
+//!   a file is listed only when it carries this plugin's VST3 class id,
+//!   named from its `Info` chunk (or its file name). A missing folder is
+//!   not declared: hosts crawl every location and fail on a missing one,
+//!   and they re-init providers when they rescan.
 //!
 //! Discovery runs in the host's indexer, off any audio thread.
 
@@ -129,8 +131,9 @@ unsafe extern "C" fn provider_init<P: ClapExport>(
     if !unsafe { declare_filetype(indexer, &filetype) } {
         return false;
     }
-    let Some(folder) =
-        user_folder::<P>().and_then(|f| CString::new(f.into_os_string().into_encoded_bytes()).ok())
+    let Some(folder) = user_folder::<P>()
+        .filter(|f| f.is_dir())
+        .and_then(|f| CString::new(f.into_os_string().into_encoded_bytes()).ok())
     else {
         return true;
     };

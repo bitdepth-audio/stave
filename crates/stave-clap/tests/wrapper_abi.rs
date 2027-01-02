@@ -587,7 +587,8 @@ fn factory_presets_are_listed_through_discovery_and_load_by_their_key() {
         let declared = take_seen();
         assert_eq!(declared[0], "location 1 1 Test Echo (CLAP) <null>");
         assert_eq!(declared[1], "filetype vstpreset");
-        // Under Miri there is no HOME, and so no user folder.
+        // The user folder is declared only when it exists (and under
+        // Miri there is no HOME at all).
         if let Some(user) = declared.get(2) {
             assert!(
                 user.starts_with("location 0 2 VST3 user presets "),
@@ -635,6 +636,52 @@ fn factory_presets_are_listed_through_discovery_and_load_by_their_key() {
         (*plugin).destroy.unwrap()(plugin);
         (*provider).destroy.unwrap()(provider);
     }
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "sets HOME and makes folders")]
+fn the_user_folder_is_declared_only_once_it_exists() {
+    // A host crawls every FILE location it is given, and a missing one
+    // is an error there (clap-validator's preset-discovery-crawl).
+    let _one = PRESET_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let home = std::env::temp_dir().join(format!("stave-clap-home-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let before = std::env::var_os(var);
+    std::env::set_var(var, &home);
+    let root = if cfg!(target_os = "macos") {
+        "Library/Audio/Presets"
+    } else if cfg!(windows) {
+        "Documents/VST3 Presets"
+    } else {
+        ".vst3/presets"
+    };
+    let folder = home.join(root).join("stave tests").join("Test Echo (CLAP)");
+    let declared = || unsafe {
+        take_seen();
+        let (provider, _indexer) = provider();
+        (*provider).destroy.unwrap()(provider);
+        take_seen()
+    };
+
+    let missing = declared();
+    std::fs::create_dir_all(&folder).unwrap();
+    let present = declared();
+    match before {
+        Some(v) => std::env::set_var(var, v),
+        None => std::env::remove_var(var),
+    }
+    std::fs::remove_dir_all(&home).unwrap();
+
+    assert_eq!(
+        missing,
+        ["location 1 1 Test Echo (CLAP) <null>", "filetype vstpreset"]
+    );
+    assert_eq!(present.len(), 3, "{present:?}");
+    assert_eq!(
+        present[2],
+        format!("location 0 2 VST3 user presets {}", folder.display())
+    );
 }
 
 #[test]
