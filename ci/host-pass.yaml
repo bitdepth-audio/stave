@@ -26,6 +26,20 @@ instances:
     priority: batch
     isolation: {idmap: isolated, nesting: false, privileged: false}
     caches: none
+    # ci/tools.sh's downloads: ALSA and REAPER's GTK debs
+    # (snapshot.ubuntu.com), rustup and toolchains (static.rust-lang.org),
+    # REAPER (www.reaper.fm) and GitHub release assets (github.com redirects
+    # them). ctrl refuses any host an instance does not declare
+    # (m-01a2c96f); scripts/tests/test_egress.py.
+    egress:
+      declared:
+        hosts:
+          - github.com
+          - release-assets.githubusercontent.com
+          - objects.githubusercontent.com
+          - snapshot.ubuntu.com
+          - static.rust-lang.org
+          - www.reaper.fm
 steps:
   checkout:
     instance: host-pass-linux

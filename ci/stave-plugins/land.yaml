@@ -38,6 +38,7 @@ instances:
           - objects.githubusercontent.com
           - snapshot.ubuntu.com
           - static.rust-lang.org
+          - www.reaper.fm
 steps:
   checkout:
     instance: stave-plugins-gate-1
