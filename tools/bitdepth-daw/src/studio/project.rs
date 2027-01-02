@@ -71,7 +71,7 @@ pub struct Project {
     offer: Option<Session>,
     queue: Vec<(Op, mpsc::Sender<Result<(), String>>)>,
     last_collect: Option<CollectReport>,
-    last_snapshot: Option<(Session, PathBuf)>,
+    last_snapshot: Option<(Session, PathBuf, Arc<crate::plugins::AllLabels>)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -395,7 +395,8 @@ impl Studio {
             }
             Op::SaveTemplate(name) => self.save_template(&projects::templates(), &name),
             Op::Snapshot => {
-                self.project.last_snapshot = Some((self.file(), self.dir.clone()));
+                let labels = self.plugins.get().map(|h| h.labels()).unwrap_or_default();
+                self.project.last_snapshot = Some((self.file(), self.dir.clone(), labels));
                 Ok(())
             }
             Op::Recover(take) => {
@@ -605,8 +606,9 @@ pub fn collect_as(st: &Shared, dir: PathBuf) -> Result<CollectReport, String> {
         .ok_or_else(|| "collect report was not returned".into())
 }
 
-/// The session with each plugin's current state, and its project folder.
-fn session_file(st: &Shared) -> Result<(Session, PathBuf), String> {
+/// The session with each plugin's current state, its project folder, and
+/// the loaded plugins' labels.
+fn session_file(st: &Shared) -> Result<(Session, PathBuf, Arc<crate::plugins::AllLabels>), String> {
     request(st, Op::Snapshot)?;
     crate::studio::lock(st)
         .project
@@ -622,13 +624,13 @@ pub fn export_dawproject(
     st: &Shared,
     file: Option<PathBuf>,
 ) -> Result<(PathBuf, crate::projects::import_report::ImportReport), String> {
-    let (session, dir) = session_file(st)?;
+    let (session, dir, labels) = session_file(st)?;
     let catalog = crate::studio::catalog(st);
     let file = file.unwrap_or_else(|| {
         dir.join("Exports")
             .join(format!("{}.dawproject", projects::name(&dir)))
     });
-    let report = crate::dawproject::export::write_file(&session, &dir, &file, &catalog)?;
+    let report = crate::dawproject::export::write_file(&session, &dir, &file, &catalog, &labels)?;
     Ok((file, report))
 }
 

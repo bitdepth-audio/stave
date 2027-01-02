@@ -806,3 +806,101 @@ fn a_project_exported_as_dawproject_and_imported_again_renders_the_same() {
         "the round trip changed the render: residual {residual_db:.1} dBFS peak"
     );
 }
+
+/// Automation of an installed plugin's parameter survives Export
+/// DAWproject and Import DAWproject: it goes out by the plugin's own
+/// parameter id, comes back waiting on the insert by that id, and is
+/// placed on its lane when Tilt opens, so the imported project renders as
+/// the original did. From 0.1 s: a freshly opened Tilt glides Output from
+/// the value its saved state holds to where the lane starts, which differs
+/// for the first ~50 ms (a plain save and reopen does the same).
+#[test]
+fn plugin_automation_survives_dawproject_export_and_import() {
+    let work = scratch("dawproject-plugin");
+    let user = User::new(&work);
+    let (vst3, clap) = user.plugin_folders();
+    let tilt = support::tilt::install(&vst3, &clap);
+    let (profile, project) = (work.join("profile"), work.join("Song"));
+    let flags: [(&str, &Path); 2] = [("--profile", &profile), ("--project", &project)];
+    let bloom = Bloom::start(&user, &work, &flags);
+    let track = build_session(&bloom, &work);
+    let installed = bloom.json("GET", "/api/plugins");
+    let id = installed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| {
+            p["format"] == "VST3" && Path::new(p["id"].as_str().unwrap()).starts_with(&tilt.vst3)
+        })
+        .unwrap_or_else(|| panic!("the scan found no Tilt VST3: {installed}"))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let state = bloom.post(&format!("/api/plugin?track={track}&add={}", enc(&id)));
+    assert_eq!(state["error"], Value::Null, "{state}");
+    let uid = state["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == track)
+        .unwrap()["inserts"][0]["uid"]
+        .as_u64()
+        .unwrap();
+    let view = bloom.json("GET", &format!("/api/plugin?uid={uid}"));
+    let output = view["params"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no parameters in {view}"))
+        .iter()
+        .position(|p| p["name"] == "Output")
+        .unwrap_or_else(|| panic!("no Output parameter in {view}"));
+    // Output dips from 0 dB to -12 dB in the tone's first beat.
+    let automated = bloom.post(&format!(
+        "/api/automation?track={track}&param=plugin:{uid}:{output}&points=0:0.5,0.5:0.25,1:0.5"
+    ));
+    assert_eq!(automated["error"], Value::Null, "{automated}");
+    bloom.post("/api/project/save");
+    let before = bloom.render(&work.join("Before"));
+    let (dip, after_dip) = (level_db(&before, 0.22, 0.28), level_db(&before, 0.7, 0.9));
+    assert!(
+        dip < after_dip - 6.0,
+        "the automation is heard: {dip:.1} in the dip, {after_dip:.1} dBFS after it"
+    );
+
+    let file = work.join("Shared").join("Song.dawproject");
+    let exported = bloom.post(&format!(
+        "/api/project/export-dawproject?file={}",
+        enc(file.to_str().unwrap())
+    ));
+    // Tilt's catalog id is its bundle, so it goes out by name; its
+    // automation goes out by its parameter id.
+    let lines = exported["report"].as_array().unwrap();
+    assert!(
+        !lines
+            .iter()
+            .any(|l| l.as_str().unwrap().contains("automation")),
+        "{exported}"
+    );
+    let imported = bloom.post(&format!(
+        "/api/project/import-dawproject?file={}&into={}",
+        enc(file.to_str().unwrap()),
+        enc(work.join("Projects").to_str().unwrap())
+    ));
+    let opened = bloom.state();
+    assert_eq!(
+        Path::new(opened["folder"].as_str().unwrap()),
+        Path::new(imported["project"].as_str().unwrap()),
+        "{imported}"
+    );
+    let after = bloom.render(&work.join("After"));
+    let from = (0.1 * f64::from(RATE)) as usize * 2;
+    let residual = before[from..]
+        .iter()
+        .zip(&after[from..])
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    let residual_db = 20.0 * f64::from(residual).max(1e-12).log10();
+    assert!(
+        residual_db <= -90.0,
+        "the round trip changed the render: residual {residual_db:.1} dBFS peak ({imported})"
+    );
+}
