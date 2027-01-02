@@ -35,6 +35,8 @@ commands! {
     NewAudioTrack "New Audio Track" "cmd+t";
     NewMidiTrack "New MIDI Track" "cmd+shift+t";
     NewReturnTrack "New Return Track" "cmd+alt+t";
+    NewGuitarRig "Guitar Rig";
+    NewBassRig "Bass Rig";
     PlayStop "Play" "space";
     Record "Record" "r";
     DeleteTrack "Delete Track" "cmd+backspace";

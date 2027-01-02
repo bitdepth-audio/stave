@@ -101,24 +101,42 @@ impl Studio {
         state: Vec<u8>,
         label: &'static str,
     ) -> Result<u32, String> {
-        let (name, vendor) = {
-            let p = self
-                .catalog
-                .iter()
-                .find(|p| p.id.to_string() == id)
-                .ok_or("that plugin is not installed")?;
-            let name = if p.is_bitdepth() {
-                p.name
-                    .strip_prefix("Bitdepth")
-                    .filter(|n| !n.is_empty())
-                    .unwrap_or(&p.name)
-                    .trim()
-            } else {
-                &p.name
-            };
-            (name.to_string(), p.vendor.clone())
-        };
+        let shown = self.plugin_label(id)?;
         self.checkpoint(label, None);
+        let uid = self.place_insert(ti, id, shown, state);
+        self.inserts_changed();
+        Ok(uid)
+    }
+
+    /// Catalog plugin `id`'s (name, vendor) as an insert shows them.
+    pub(super) fn plugin_label(&self, id: &str) -> Result<(String, String), String> {
+        let p = self
+            .catalog
+            .iter()
+            .find(|p| p.id.to_string() == id)
+            .ok_or("that plugin is not installed")?;
+        let name = if p.is_bitdepth() {
+            p.name
+                .strip_prefix("Bitdepth")
+                .filter(|n| !n.is_empty())
+                .unwrap_or(&p.name)
+                .trim()
+        } else {
+            &p.name
+        };
+        Ok((name.to_string(), p.vendor.clone()))
+    }
+
+    /// Put plugin `id` (shown as `(name, vendor)`) at the end of track
+    /// `ti`'s chain, opening with `state`; its uid (no undo step, no save:
+    /// the caller's).
+    pub(super) fn place_insert(
+        &mut self,
+        ti: usize,
+        id: &str,
+        (name, vendor): (String, String),
+        state: Vec<u8>,
+    ) -> u32 {
         let uid = self.session.next;
         self.session.next += 1;
         self.session.tracks[ti].inserts.push(Insert {
@@ -133,8 +151,7 @@ impl Studio {
             automation: Default::default(),
             mpe_bend: crate::session::MPE_BEND,
         });
-        self.inserts_changed();
-        Ok(uid)
+        uid
     }
 }
 

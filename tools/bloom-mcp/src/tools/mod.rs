@@ -156,6 +156,7 @@ mod tests {
             "open_project",
             "save_project",
             "add_track",
+            "add_track_preset",
             "set_mixer",
             "add_plugin",
             "remove_plugin",

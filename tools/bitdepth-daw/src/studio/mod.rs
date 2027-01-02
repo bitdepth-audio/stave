@@ -49,6 +49,9 @@ mod takes;
 mod takes_test;
 #[cfg(test)]
 mod tempo_cost;
+mod track_presets;
+#[cfg(test)]
+mod track_presets_test;
 mod train;
 
 pub use activity::{Activity, ActivityConflict, ActivityEffect, ActivityEvent, ActivityMachine};
@@ -83,6 +86,7 @@ pub use routing::{
 pub use scenes::{recall_scene, store_scene};
 use stave_machine::Machine;
 pub use takes::dismiss_take_notice;
+pub use track_presets::{add_track_preset, track_presets, TrackPreset, TRACK_PRESETS};
 pub use train::{start_training, TrainState, Training};
 
 use std::path::PathBuf;
@@ -162,6 +166,9 @@ pub struct Studio {
     /// Plugin state chunks asked for off the main thread (a model for a
     /// Replica, see amp.rs): (insert uid, chunk).
     plugin_states: Vec<(u32, Vec<u8>)>,
+    /// Presets asked for by name (a track preset's chain, see
+    /// track_presets.rs), applied once their plugin is open.
+    named_presets: Vec<track_presets::Named>,
     /// Plugin readings and parameter changes for the API (main thread work).
     views: plugin_view::Views,
     /// Controller notes being recorded.
@@ -434,6 +441,7 @@ impl Studio {
             plugins: MainThread::new(PluginHost::new()),
             presets: Vec::new(),
             plugin_states: Vec::new(),
+            named_presets: Vec::new(),
             views: plugin_view::Views::default(),
             midi_take: None,
             capture: None,
@@ -858,6 +866,15 @@ impl Studio {
 
     fn add(&mut self, kind: Kind) -> u32 {
         self.checkpoint("Add track", None);
+        let id = self.place_track(kind);
+        self.save();
+        self.rebuild();
+        id
+    }
+
+    /// Put a new `kind` track in the session and select it (no undo step,
+    /// no save, no rebuild: the caller's).
+    fn place_track(&mut self, kind: Kind) -> u32 {
         let id = self.session.next;
         self.session.next += 1;
         let n = self
@@ -903,8 +920,6 @@ impl Studio {
             matches!(kind, Kind::Audio | Kind::Midi) && !self.session.tracks.iter().any(|t| t.arm);
         self.session.tracks.insert(at, t);
         self.selected = Some(id);
-        self.save();
-        self.rebuild();
         id
     }
 
@@ -981,6 +996,7 @@ pub fn poll(st: &Shared) {
     }
     s.apply_presets();
     s.apply_plugin_states();
+    s.apply_named_presets();
     s.serve_plugin_views();
     s.poll_develop();
     s.poll_capture();

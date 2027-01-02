@@ -18,6 +18,13 @@ pub fn tools() -> Vec<Tool> {
             add_track,
         ),
         Tool::new(
+            "add_track_preset",
+            "Add track preset",
+            "Add a track preset: a new MIDI track with a Bitdepth plugin chain on it, each plugin on a factory preset, as one undo step. \"Guitar Rig\" is Alnico (the modelled guitar, BRIDGE HUMBUCKER) into Anvil (CLASSIC) into Tolex (PLEXI SHRED); \"Bass Rig\" is Alnico (BASS 4 FINGER) into Tolex (INIT). Play it with add_midi_clip or a controller. A plugin that is not installed refuses it, adding nothing. Returns the track's id, name and plugins (uids, in order).",
+            object(&[("name", choice("The track preset.", &["Guitar Rig", "Bass Rig"]))], &["name"]),
+            add_track_preset,
+        ),
+        Tool::new(
             "group_tracks",
             "Group tracks",
             "Put tracks into a new group track (as Ableton's Cmd+G): a bus they sum into, with its own fader, plugins, sends, mute and solo, placed at the first of them and named \"Group\" (rename it with rename_track). Grouping a group nests it. Return tracks cannot be grouped. One undo step. Returns the group's id.",
@@ -107,6 +114,22 @@ fn add_track(b: &mut Bloom, a: &Value) -> Result<Value, String> {
         name = n;
     }
     Ok(json!({ "track": id, "name": name, "kind": kind }))
+}
+
+fn add_track_preset(b: &mut Bloom, a: &Value) -> Result<Value, String> {
+    let name = need_text(a, "name")?;
+    let state = b.post("/api/track-preset", &[("name", name)])?;
+    let id = state["selected"]
+        .as_u64()
+        .ok_or("Bloom did not say which track it added")?;
+    let t = track(&state, &json!(id))?;
+    let plugins: Vec<Value> = t["inserts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|i| json!({ "uid": i["uid"], "name": i["name"] }))
+        .collect();
+    Ok(json!({ "track": id, "name": t["name"], "plugins": plugins }))
 }
 
 /// The ids of the track list argument `key`.

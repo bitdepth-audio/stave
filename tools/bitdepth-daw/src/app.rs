@@ -153,6 +153,8 @@ impl Studio {
             Command::NewAudioTrack => _ = studio::new_track(st, Kind::Audio),
             Command::NewMidiTrack => _ = studio::new_track(st, Kind::Midi),
             Command::NewReturnTrack => _ = studio::new_track(st, Kind::Return),
+            Command::NewGuitarRig => r = studio::add_track_preset(st, "Guitar Rig").map(drop),
+            Command::NewBassRig => r = studio::add_track_preset(st, "Bass Rig").map(drop),
             Command::PlayStop => match s.activity {
                 Activity::Idle => r = studio::start_play(st),
                 Activity::Playing | Activity::Recording => studio::stop(st),

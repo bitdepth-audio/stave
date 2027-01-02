@@ -122,6 +122,9 @@ Track [Plain]
   New Audio Track [cmd+t] = NewAudioTrack
   New MIDI Track [shift+cmd+t] = NewMidiTrack
   New Return Track [alt+cmd+t] = NewReturnTrack
+  New Track from Preset >
+    Guitar Rig = NewGuitarRig
+    Bass Rig = NewBassRig
   ---
   Delete Track [cmd+\u{8}] = DeleteTrack
   ---

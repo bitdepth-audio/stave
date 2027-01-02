@@ -202,6 +202,10 @@ pub fn tree() -> Vec<Menu> {
                 Run(C::NewAudioTrack),
                 Run(C::NewMidiTrack),
                 Run(C::NewReturnTrack),
+                Item::Sub(
+                    "New Track from Preset",
+                    vec![Run(C::NewGuitarRig), Run(C::NewBassRig)],
+                ),
                 Sep,
                 Run(C::DeleteTrack),
                 Sep,

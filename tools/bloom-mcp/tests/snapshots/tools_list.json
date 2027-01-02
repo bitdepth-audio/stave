@@ -315,6 +315,35 @@
       "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": false,
+      "title": "Add track preset"
+    },
+    "description": "Add a track preset: a new MIDI track with a Bitdepth plugin chain on it, each plugin on a factory preset, as one undo step. \"Guitar Rig\" is Alnico (the modelled guitar, BRIDGE HUMBUCKER) into Anvil (CLASSIC) into Tolex (PLEXI SHRED); \"Bass Rig\" is Alnico (BASS 4 FINGER) into Tolex (INIT). Play it with add_midi_clip or a controller. A plugin that is not installed refuses it, adding nothing. Returns the track's id, name and plugins (uids, in order).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The track preset.",
+          "enum": [
+            "Guitar Rig",
+            "Bass Rig"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "add_track_preset",
+    "title": "Add track preset"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
       "title": "Group tracks"
     },
     "description": "Put tracks into a new group track (as Ableton's Cmd+G): a bus they sum into, with its own fader, plugins, sends, mute and solo, placed at the first of them and named \"Group\" (rename it with rename_track). Grouping a group nests it. Return tracks cannot be grouped. One undo step. Returns the group's id.",
