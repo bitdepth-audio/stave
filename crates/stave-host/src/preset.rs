@@ -27,6 +27,8 @@ pub enum PresetIoError {
     WrongVst2 { fx_id: u32, class: ClassId },
     #[error("preset has no Comp component state chunk")]
     MissingComponent,
+    #[error("the plugin refused the preset: {reason}")]
+    Refused { reason: String },
 }
 
 /// Write `inst`'s state to `path` as a `.vstpreset`: the component state
@@ -95,18 +97,21 @@ pub fn load<I: Instance + ?Sized>(inst: &mut I, path: &Path) -> Result<(), Prese
 }
 
 /// Each factory program of `inst` (the positions of its program param)
-/// as `<dir>/Bitdepth/<plugin>/<program>.vstpreset`: the program is
-/// selected, and its state is what the plugin's own `getState` returns.
-/// Returns the files written, in program order.
+/// as `<dir>/<vendor>/<plugin>/<program>.vstpreset`, the folder a VST3
+/// host saves the plugin's user presets in and stave-clap's preset
+/// discovery lists: the program is selected, and its state is what the
+/// plugin's own `getState` returns. Returns the files written, in
+/// program order.
 pub fn export_programs<I: Instance + ?Sized>(
     inst: &mut I,
     dir: &Path,
+    vendor: &str,
     plugin: &str,
 ) -> Result<Vec<std::path::PathBuf>, PresetIoError> {
     let Some(program) = inst.params().into_iter().find(|p| p.program) else {
         return Ok(Vec::new());
     };
-    let folder = dir.join("Bitdepth").join(file_name(plugin));
+    let folder = dir.join(file_name(vendor)).join(file_name(plugin));
     std::fs::create_dir_all(&folder)?;
     let mut written = Vec::with_capacity(program.step_names.len());
     for (index, name) in program.step_names.iter().enumerate() {
@@ -203,8 +208,8 @@ mod tests {
             program: 0,
             class: Some(class()),
         };
-        let files = export_programs(&mut inst, &dir, "Demo: Synth").unwrap();
-        let folder = dir.join("Bitdepth").join("Demo_ Synth");
+        let files = export_programs(&mut inst, &dir, "Bitdepth Audio", "Demo: Synth").unwrap();
+        let folder = dir.join("Bitdepth Audio").join("Demo_ Synth");
         assert_eq!(
             files,
             [

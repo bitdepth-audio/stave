@@ -6,7 +6,7 @@
 //! stave mcp            the MCP layer on stdin/stdout (stave_tools::mcp)
 //! stave play …         the GUI layer: stave-play, beside this binary or on PATH
 //! stave preset save|load <plugin> <file>   a .vstpreset (load also reads .fxp/.fxb)
-//! stave presets export <plugin> <dir>   each program as <dir>/Bitdepth/<Plugin>/
+//! stave presets export <plugin> <dir>   each program as <dir>/<Vendor>/<Plugin>/
 //! ```
 //!
 //! The voicing modules (null tests, blessed takes, program material) still
@@ -96,8 +96,12 @@ fn preset_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         }
         [cmd, op, bundle, dir] if cmd == "presets" && op == "export" => {
             let mut opened = open(bundle)?;
-            let name = opened.name();
-            for path in preset::export_programs(opened.instance(), Path::new(dir), &name)? {
+            let (vendor, name) = (opened.vendor(), opened.name());
+            if vendor.is_empty() {
+                return Err(format!("{bundle} names no vendor to file its presets under").into());
+            }
+            for path in preset::export_programs(opened.instance(), Path::new(dir), &vendor, &name)?
+            {
                 println!("{}", path.display());
             }
         }

@@ -33,6 +33,7 @@ clack-extensions = { git = "https://github.com/prokopyl/clack", rev = "3f9b32dc4
     "log",
     "note-ports",
     "params",
+    "preset-discovery",
     "state",
     "tail",
     "thread-check",
