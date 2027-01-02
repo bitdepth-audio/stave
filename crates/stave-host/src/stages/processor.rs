@@ -100,6 +100,12 @@ impl Processor for StageProcessor {
         self.reported.tail()
     }
 
+    fn reset(&mut self) {
+        for stage in self.inner.stages_mut() {
+            stage.reset();
+        }
+    }
+
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], cx: &Block<'_>) {
         let layout = self.inner.layout();
         let n = crate::realtime::block_length(

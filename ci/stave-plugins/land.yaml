@@ -17,6 +17,15 @@
 # framework's window tests are stave's); one that tried would fail, not
 # pass. macOS and Windows (ci.yml `test` and `validators`, the Windows
 # shards) are not here.
+#
+# A landing is a plugin release (buyers install main), so it queues the
+# host pass (ci/host-pass.yaml, bitdepth-audio.work m-b1a0c101) at the
+# stave main `tools` cloned, which plays stave-plugins' new main. `optional`
+# until the project has the `host-pass` queue.
+then:
+  - queue: "ctrl:queue/bitdepth-audio/host-pass"
+    rev: "$(steps.tools.outputs.stave)"
+    optional: true
 instances:
   stave-plugins-gate-1:
     kind: container
@@ -87,7 +96,7 @@ steps:
     run:
       program:
         program: command
-        argv: [bash, -c, "rm -rf /cache/stave && git clone --quiet --depth 1 https://github.com/bitdepth-audio/stave.git /cache/stave && git -C /cache/stave log -1 --oneline && bash /cache/stave/ci/tools.sh install alsa rust"]
+        argv: [bash, -c, "rm -rf /cache/stave && git clone --quiet --depth 1 https://github.com/bitdepth-audio/stave.git /cache/stave && git -C /cache/stave log -1 --oneline && echo \"stave=$(git -C /cache/stave rev-parse HEAD)\" >> \"$CTRL_OUTPUT\" && bash /cache/stave/ci/tools.sh install alsa rust"]
       workdir: /src/stave-plugins
       env: {CI_TOOLS: /cache/tools}
   toolchain-pinned:

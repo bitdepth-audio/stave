@@ -10,6 +10,7 @@ mod fault;
 mod handle;
 mod intake;
 mod reconfigure;
+mod reset;
 
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
