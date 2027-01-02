@@ -294,13 +294,26 @@ fn steady_state_retina_spectrum_allocates_zero_mask_or_canvas_buffers_and_meets_
     // single mask or canvas buffer at this size is >= 4 MiB, so a 256 KiB
     // ceiling fails loudly if a framebuffer allocation ever comes back.
     let (mut cpu_ms, mut wall_ms) = (Vec::with_capacity(20), Vec::with_capacity(20));
+    let inject_regression = std::env::var_os("STAVE_FRAME_BUDGET_INJECT_REGRESSION").is_some();
     for step in 2..22 {
-        let t = step as f64 * (1.0 / 30.0);
+        let frame_step = if inject_regression {
+            2.0 / 30.0
+        } else {
+            1.0 / 30.0
+        };
+        let t = step as f64 * frame_step;
         tap.set(t);
         let (started, cpu) = (Instant::now(), thread_cpu_time());
         let (_allocs, bytes, dmg) = bytes_in(Threads::Calling, || {
             rt.update(&controller, 2.0, t, &mut canvas, &mut BoxText)
         });
+        // ci/face-budget.sh runs this test with this switch too, to prove
+        // that one extra live-spectrum render per frame is visible to its
+        // ratio budget. Nothing else sets it.
+        if inject_regression {
+            tap.set(t + 1.0 / 30.0);
+            rt.update(&controller, 2.0, t + 1.0 / 30.0, &mut canvas, &mut BoxText);
+        }
         cpu_ms.push((thread_cpu_time() - cpu).as_secs_f64() * 1_000.0);
         wall_ms.push(started.elapsed().as_secs_f64() * 1_000.0);
         assert!(
@@ -322,15 +335,16 @@ fn steady_state_retina_spectrum_allocates_zero_mask_or_canvas_buffers_and_meets_
         wall_ms[0],
         wall_ms[wall_ms.len() / 2]
     );
-    // Budget gate, in an optimised build (the gate's `face-budget` step):
-    // the thread's CPU time, best of the 20 frames, because what the
-    // gate's other steps do to a frame (preempting it, sharing its caches
-    // and memory) only ever adds to it, so the fastest is the closest to
-    // what the code costs. 8 ms is a quarter of a 30 Hz frame on an x86
-    // worker, where the frame measured 4.8 ms best on 2026-12-29 under
-    // load, and 22-26 ms before compositing went to integers and rect
-    // clips to cut outlines. An unoptimised test build only reports.
-    if !cfg!(debug_assertions) {
+    println!("FRAME_BUDGET_CPU_SAMPLES_MS={cpu_ms:?}");
+    println!("FRAME_BUDGET_WALL_SAMPLES_MS={wall_ms:?}");
+    // Budget, in an optimised build: the thread's CPU time, best of the 20
+    // frames, because what else runs on the machine only ever adds to a
+    // frame. 8 ms is a quarter of a 30 Hz frame on an x86 worker, where
+    // the frame measures ~4 ms alone. The landing gate does not use it
+    // (m-96fb69dd: it moved with the machine and with the steps beside
+    // it): ci/face-budget.sh sets REPORT_ONLY and holds these same samples
+    // to a ratio of main's, measured serially on the same instance.
+    if !cfg!(debug_assertions) && std::env::var_os("STAVE_FRAME_BUDGET_REPORT_ONLY").is_none() {
         let budget_ms = 8.0;
         assert!(
             best_ms <= budget_ms,
