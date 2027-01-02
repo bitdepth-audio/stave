@@ -92,6 +92,8 @@ pub(crate) fn sd3_six_stereo_outputs_play_mix_freeze_export_and_reopen() {
         bypass: false,
         state: state.into(),
         values: Default::default(),
+        automation: Default::default(),
+        mpe_bend: crate::session::MPE_BEND,
     });
     projects::write(
         &dir,

@@ -59,6 +59,8 @@ impl<T> MainThread<T> {
 pub struct Labels {
     pub output_buses: Vec<String>,
     pub params: Vec<String>,
+    /// The same parameters' stable IDs (the format's), by index.
+    pub param_ids: Vec<u32>,
     /// Parameter indices that the plugin exposes in a generic editor.
     pub visible_params: Vec<u32>,
     pub presets: Vec<String>,
@@ -424,6 +426,7 @@ impl PluginHost {
                 .take(n)
                 .map(|p| p.name.clone())
                 .collect(),
+            param_ids: control.params().iter().take(n).map(|p| p.id.0).collect(),
             visible_params: control
                 .params()
                 .iter()
@@ -543,6 +546,34 @@ impl PluginHost {
         }
         changed
     }
+}
+
+/// Move each insert's waiting automation onto its track, for the
+/// parameters its now-loaded plugin lists (see
+/// [`crate::session::Track::place_automation`]); UI thread, beside the
+/// restore of its values. Tracks with nothing to place are left shared.
+/// True if any moved.
+pub fn place_automation(tracks: &mut crate::session::Tracks, labels: &AllLabels) -> bool {
+    let due = |t: &Track| {
+        t.inserts.iter().any(|i| {
+            labels
+                .get(&i.uid)
+                .is_some_and(|l| l.param_ids.iter().any(|id| i.automation.contains_key(id)))
+        })
+    };
+    if !tracks.iter().any(due) {
+        return false;
+    }
+    let mut placed = false;
+    for t in tracks.iter_mut().filter(|t| due(t)) {
+        let uids: Vec<u32> = t.inserts.iter().map(|i| i.uid).collect();
+        for uid in uids {
+            if let Some(l) = labels.get(&uid) {
+                placed |= t.place_automation(uid, &l.param_ids);
+            }
+        }
+    }
+    placed
 }
 
 /// A MIDI track's notes, expression and per-note expression in song

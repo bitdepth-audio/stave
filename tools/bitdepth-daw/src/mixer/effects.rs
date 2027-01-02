@@ -145,6 +145,13 @@ impl Mixer {
                     });
                 }
             });
+            if !ins.automation.is_empty() {
+                let n = ins.automation.len();
+                let text = if n == 1 { "1 automation lane waits for this plugin.".to_string() } else { format!("{n} automation lanes wait for this plugin.") };
+                ui.label(RichText::new(text).color(AMBER)).on_hover_text(
+                    "Imported automation names parameters by their ID. It moves onto this insert's lanes when a version of the plugin that lists them opens.",
+                );
+            }
             if s.blocked.contains(&ins.plugin) {
                 ui.label(RichText::new("Safe mode disabled this plugin.").color(AMBER));
                 if ui.button("Retry plugin").clicked() {

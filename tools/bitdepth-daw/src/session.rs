@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::automation::{self, Envelope, Param};
+use crate::automation::{self, Bp, Envelope, Param};
 
 pub mod groups;
 
@@ -271,6 +271,13 @@ pub struct Insert {
     /// state can lag a queued edit or be unavailable for a stateless plugin.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub values: BTreeMap<u32, f64>,
+    /// Imported automation no loaded plugin has placed yet: envelopes by
+    /// the format's stable parameter ID. When the plugin opens, each ID it
+    /// lists moves onto the track as a `Param::Plugin` lane (see
+    /// [`Track::place_automation`]); the rest wait here for a version that
+    /// lists them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub automation: BTreeMap<u32, Vec<Bp>>,
     /// An instrument that takes only MIDI 1.0 is sent per-note expression
     /// as MPE, its member channels bent ±this many semitones (MPE's 48 by
     /// default; set it to the instrument's own range).
@@ -730,6 +737,39 @@ impl Track {
                 self.automation.last_mut().unwrap()
             }
         }
+    }
+
+    /// Move insert `uid`'s waiting automation (see [`Insert::automation`])
+    /// onto this track for the parameters its loaded plugin lists, `ids`
+    /// being their stable IDs by lane index. A lane that already has an
+    /// envelope keeps it. True if any moved.
+    pub fn place_automation(&mut self, uid: u32, ids: &[u32]) -> bool {
+        let Some(ins) = self.inserts.iter().position(|i| i.uid == uid) else {
+            return false;
+        };
+        let pending = &self.inserts[ins].automation;
+        if !ids.iter().any(|id| pending.contains_key(id)) {
+            return false;
+        }
+        let mut placed = Vec::new();
+        let waiting = &mut self.inserts[ins].automation;
+        for (index, id) in ids.iter().enumerate() {
+            if let Some(points) = waiting.remove(id) {
+                placed.push((index as u32, points));
+            }
+        }
+        for (index, points) in placed {
+            let param = Param::Plugin { insert: uid, index };
+            if self.envelope(param).is_none() {
+                let e = self.envelope_mut(param);
+                e.points = points;
+                e.tidy();
+                if !self.lanes.contains(&param) {
+                    self.lanes.push(param);
+                }
+            }
+        }
+        true
     }
 
     /// The parameter's manual value, normalised 0…1.

@@ -59,7 +59,7 @@ and more is on the way.
   - Optional −1 dBTP normalizing.
   - Loudness (LUFS) and true peak are shown when it finishes.
 - **MIDI file export (Export MIDI…):** writes a type-1 Standard MIDI File with every MIDI track, the tempo, time signature and clip controller events. Per-note tuning and expression are omitted and reported.
-- **DAWproject (File › Import DAWproject… / Export DAWproject…):** opens and saves `.dawproject`, the open interchange format of Bitwig Studio, Studio One and others. Tracks, groups, returns and sends, the mixer, audio and MIDI clips with fades, notes and their expression, tempo and meter, volume/pan/send automation and VST3/CLAP/AU plugins with their state come across. An import opens as a new project. Anything that does not map is listed, never dropped: `Import report.txt` in the imported project, or `NAME report.txt` beside an export.
+- **DAWproject (File › Import DAWproject… / Export DAWproject…):** opens and saves `.dawproject`, the open interchange format of Bitwig Studio, Studio One and others. Tracks, groups, returns and sends, the mixer, audio and MIDI clips with fades, notes and their expression, tempo and meter, volume/pan/send and plugin parameter automation (by the plugin’s own parameter id) and VST3/CLAP/AU plugins with their state come across. An import opens as a new project. Anything that does not map is listed, never dropped: `Import report.txt` in the imported project, or `NAME report.txt` beside an export.
 - **Bounce in place (⌘B) and Freeze (⇧⌘F)** turn heavy tracks into audio to save CPU.
 
 ## Projects

@@ -1135,6 +1135,7 @@ impl<'a> SessionTx<'a> {
             bypass: false,
             state: Default::default(),
             values: Default::default(),
+            automation: Default::default(),
             mpe_bend: MPE_BEND,
         });
         Ok(uid)
