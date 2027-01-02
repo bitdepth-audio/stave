@@ -49,9 +49,9 @@ def preparers():
 
 
 def installers():
-    """The pipeline files with a step that runs `ci/tools.sh install`."""
+    """The pipeline files with a step that runs `ci/tools.sh install` (ci/checks.sh does)."""
     return [p for p in sorted((ROOT / 'ci').rglob('*.yaml'))
-            if re.search(r'tools\.sh,? install', p.read_text())]
+            if re.search(r'tools\.sh,? install|ci/checks\.sh', p.read_text())]
 
 
 def instances(path):
