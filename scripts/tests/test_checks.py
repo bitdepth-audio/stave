@@ -55,6 +55,20 @@ class SameCommandsAsTheGate(unittest.TestCase):
         # Not the branch-only clippy it replaces.
         self.assertNotIn('cargo clippy', checks)
 
+    def test_the_checks_step_keeps_to_the_workers_disk(self):
+        # work-c153e2b6: the work step's build (the image's cargo) plus
+        # checks.sh's two toolchains and the Windows target hit the 16 GiB
+        # quota mid windows-clippy, and f419a672 was refused for it.
+        checks = WORK.read_text().split('\n  checks:\n', 1)[1]
+        self.assertIn('CHECKS_PRUNE: "1"', checks)
+        self.assertIn('CHECKS_TARGET: /src/stave/target/checks', checks)
+        prune = checks.index('find "$CARGO_TARGET_DIR" -mindepth 1 -maxdepth 1')
+        self.assertLess(prune, checks.index('bash ci/checks.sh'))
+        for kept in ('ci-tools', 'cargo-home', 'checks'):
+            self.assertIn(f'! -name {kept}', checks[prune:])
+        # The changed packages' tests reuse linux-build's test binaries.
+        self.assertIn('CARGO_TARGET_DIR=$CHECKS_TARGET bash ci/tools.sh run cargo test', checks)
+
     def test_agents_md_names_the_local_command(self):
         self.assertIn('ci/checks.sh', (ROOT / 'AGENTS.md').read_text())
 
@@ -70,6 +84,11 @@ set -eu
 [ "$1" = run ] || exit 0
 shift
 echo "$(git rev-parse HEAD) $*" >> "$CHECKS_LOG"
+echo "$CARGO_TARGET_DIR" >> "$CHECKS_LOG.dirs"
+case "$*" in
+  *--target*) mkdir -p "$CARGO_TARGET_DIR/x86_64-pc-windows-msvc" ;;
+  *) mkdir -p "$CARGO_TARGET_DIR/debug" ;;
+esac
 for f in $FAIL; do case "$*" in *"$f"*) exit 1 ;; esac; done
 '''
 
@@ -109,10 +128,12 @@ class OnTheMerge(unittest.TestCase):
         git(self.seed, 'push', '-q', str(self.tmp / 'origin.git'), 'main')
         return git(self.seed, 'rev-parse', 'HEAD')
 
-    def run_checks(self, fail=''):
+    def run_checks(self, fail='', **extra):
         self.log.write_text('')
-        env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
-        env.update(CHECKS_LOG=str(self.log), FAIL=fail, CI_TOOLS=str(self.tmp / 'tools'))
+        Path(f'{self.log}.dirs').write_text('')
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith('GIT_') and k not in ('CARGO_TARGET_DIR', 'CHECKS_TARGET', 'CHECKS_PRUNE')}
+        env.update(CHECKS_LOG=str(self.log), FAIL=fail, CI_TOOLS=str(self.tmp / 'tools'), **extra)
         return subprocess.run(['bash', 'ci/checks.sh'], cwd=self.work, env=env,
                               capture_output=True, text=True)
 
@@ -133,6 +154,27 @@ class OnTheMerge(unittest.TestCase):
         # And back on the branch it started on.
         self.assertEqual(git(self.work, 'symbolic-ref', '--short', 'HEAD'), 'work/m-1')
         self.assertEqual(git(self.work, 'rev-parse', 'HEAD'), self.entry)
+
+    def dirs(self):
+        return Path(f'{self.log}.dirs').read_text().split()
+
+    def test_it_builds_in_its_own_directory_and_msrv_apart(self):
+        r = self.run_checks()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        own = str(self.work / 'target' / 'checks')
+        self.assertEqual(self.dirs(), [own, own, own, f'{own}/msrv'])
+        # Kept for a warm rerun unless asked to prune.
+        self.assertTrue((self.work / 'target/checks/x86_64-pc-windows-msvc').is_dir())
+        self.assertTrue((self.work / 'target/checks/msrv').is_dir())
+
+    def test_prune_drops_windows_and_msrv_output_and_keeps_the_linux_build(self):
+        own = self.tmp / 'checks'
+        r = self.run_checks(CHECKS_TARGET=str(own), CHECKS_PRUNE='1')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.dirs(), [str(own)] * 3 + [f'{own}/msrv'])
+        self.assertTrue((own / 'debug').is_dir())
+        self.assertFalse((own / 'x86_64-pc-windows-msvc').exists())
+        self.assertFalse((own / 'msrv').exists())
 
     def test_an_entry_on_main_is_checked_as_itself(self):
         r = self.run_checks()
