@@ -1004,6 +1004,7 @@ impl<'a> Importer<'a> {
                     expression: expression.clone(),
                     transpose: 0,
                     detune: 0,
+                    gain_db: 0.0,
                 };
                 made.push(self.add_clip(track, clip));
             }
@@ -1398,6 +1399,7 @@ impl<'a> Importer<'a> {
                 expression: Vec::new(),
                 transpose: 0,
                 detune: 0,
+                gain_db: 0.0,
             };
             made.push(self.add_clip(track, clip));
         }

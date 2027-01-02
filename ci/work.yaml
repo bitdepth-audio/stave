@@ -153,9 +153,11 @@ steps:
         repository: bitdepth-audio/bitdepth.audio
         path: /src/web
         branch: "$(steps.work.outputs.web_branch)"
-  # The gate's cheap checks on the agent's commit before a gate run is
-  # spent: format, lint of the whole workspace, and the tests of the
-  # packages the branch changes.
+  # The gate's checks an entry can fail on its own, before a gate run is
+  # spent: format, then ci/checks.sh (the gate's linux-build, linux-clippy,
+  # windows-clippy and msrv commands on the commit merged onto main as it
+  # is now; m-498ea012), then the tests of the packages the branch changes.
+  # It runs here, not in a harness hook, so every harness's entry passes it.
   checks:
     instance: worker
     needs: [checkout, work, publish]
@@ -181,9 +183,8 @@ steps:
             git clean -fd
             base=$(git merge-base HEAD refs/remotes/origin/main)
             printf 'checks-revision=%s\n' "$(git rev-parse HEAD)" >> "$CTRL_OUTPUT"
-            bash ci/tools.sh install alsa
             cargo fmt --all --check
-            bash ci/tools.sh run cargo clippy --workspace --all-targets --no-deps --locked -- -D warnings
+            bash ci/checks.sh
             # Only workspace members can be tested with -p: a change under
             # an excluded crate (tools/bloom-web) is left to the gate.
             members=$(cargo metadata --no-deps --locked --format-version 1 |

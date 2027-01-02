@@ -123,6 +123,7 @@ fn part(expressive: bool) -> Track {
         start: 0.25,
         offset: 0.0,
         length: 4.0,
+        gain_db: 0.0,
         fade_in: 0.0,
         fade_out: 0.0,
         notes: notes.into(),
