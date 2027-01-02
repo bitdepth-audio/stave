@@ -8,8 +8,9 @@
 #
 #   ci/tools.sh run scripts/host-pass/linux.sh PLUGINS_CHECKOUT [host-pass.py option…]
 #
-# Run under `ci/tools.sh run` with `rust alsa reaper` installed: it needs
-# the pinned cargo and REAPER (and ALSA, to build Bloom). The cells name
+# Run under `ci/tools.sh run` with `rust alsa reaper bloom-window`
+# installed: it needs the pinned cargo, REAPER, ALSA (to build Bloom) and
+# what Bloom's window needs under Xvfb. The cells name
 # the run that recorded them, ctrl:run/$CTRL_RUN. HOST_PASS_WORK (default
 # /tmp/host-pass) holds the bundles and every cell's work directory.
 set -euo pipefail

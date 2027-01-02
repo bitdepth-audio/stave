@@ -216,12 +216,12 @@ class Bloom(unittest.TestCase):
                          {'frame': 512, 'value': 2.0, 'normalized': 0.5}]}}
         self.bundle = bundle
 
-    def play(self, no_editors=None):
+    def play(self):
         steps, log = [], open(self.work / 'log', 'w')
         self.addCleanup(log.close)
         url = f'http://127.0.0.1:{self.server.server_address[1]}'
         ended = host_pass.BloomCell(url, self.bundle, 'clap', self.case, self.work, log, steps,
-                                    started=host_pass.time.monotonic(), no_editors=no_editors).run()
+                                    started=host_pass.time.monotonic()).run()
         return ended, steps
 
     def test_each_value_is_held_for_its_block(self):
@@ -236,13 +236,36 @@ class Bloom(unittest.TestCase):
         self.assertIn('3 envelope points round-trip', steps[4]['message'])
         self.assertTrue((self.work / 'bounce.wav').is_file())
 
-    def test_where_bloom_embeds_no_editors_the_editor_step_fails_saying_so(self):
-        _, steps = self.play(no_editors=host_pass.Bloom.NO_EDITORS['linux'])
+    def test_a_plugin_whose_editor_will_not_open_fails_the_editor_step_saying_why(self):
+        real = FakeBloom.do_GET
+
+        def faceless(handler):
+            if handler.path.startswith('/api/ui'):
+                return handler.reply({'dock': {'faces': [
+                    {'uid': 4, 'faceless': 'the plugin has no editor'}]}})
+            real(handler)
+        with mock.patch.object(FakeBloom, 'do_GET', faceless):
+            _, steps = self.play()
         self.assertEqual(steps[2]['result'], 'fail')
-        self.assertIn('no plugin editors on Linux', steps[2]['message'])
+        self.assertIn('the plugin has no editor', steps[2]['message'])
         out = host_pass.complete(steps, None)
         self.assertEqual(compat.verdict(out), 'fail')
-        self.assertEqual([s['result'] for s in out[3:]], ['skipped'] * 4)
+
+    def test_on_linux_bloom_opens_its_window_under_xvfb_with_the_window_libraries(self):
+        bloom = object.__new__(host_pass.Bloom)
+        bloom.binary = Path('/b/bitdepth')
+        environ = {'PATH': '/bin', 'LD_LIBRARY_PATH': '/alsa',
+                   'BLOOM_WINDOW_LIBS': '/w/lib', 'BLOOM_EGL_VENDORS': '/w/egl'}
+        argv, env = bloom.command(self.work, environ, 'linux')
+        self.assertEqual(argv[:2], ['xvfb-run', '-a'])
+        self.assertIn('/b/bitdepth', argv)
+        self.assertNotIn('--headless', argv)
+        self.assertEqual(env['LD_LIBRARY_PATH'], '/w/lib:/alsa')
+        self.assertEqual(env['__EGL_VENDOR_LIBRARY_DIRS'], '/w/egl')
+        self.assertEqual(env['HOME'], str(self.work / 'home'))
+        argv, env = bloom.command(self.work, {'PATH': '/bin'}, 'macos')
+        self.assertEqual(argv[0], '/b/bitdepth')
+        self.assertNotIn('LD_LIBRARY_PATH', env)
 
     def test_a_reopened_plugin_that_lost_a_value_fails_state(self):
         real = FakeBloom.do_POST

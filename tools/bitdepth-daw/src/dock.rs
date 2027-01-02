@@ -41,7 +41,8 @@ const BLANK_W: f32 = 280.0;
 enum FaceState {
     Pending,
     Open(Box<Editor>),
-    Faceless,
+    /// No editor, and why (reported in `/api/ui`).
+    Faceless(String),
 }
 
 struct DockSlot {
@@ -53,7 +54,7 @@ impl DockSlot {
     fn editor(&self) -> Option<&Editor> {
         match &self.face {
             FaceState::Open(e) => Some(e),
-            FaceState::Pending | FaceState::Faceless => None,
+            FaceState::Pending | FaceState::Faceless(_) => None,
         }
     }
 }
@@ -661,6 +662,10 @@ impl Dock {
                 );
             }
             None => {
+                if let Some(FaceState::Faceless(why)) = self.slots.get(&ins.uid).map(|s| &s.face) {
+                    self.report
+                        .push(serde_json::json!({"uid": ins.uid, "faceless": why}));
+                }
                 let n = s.plugins.get(&ins.uid).map_or(0, |l| l.params.len());
                 p.text(
                     body.center(),
@@ -686,13 +691,14 @@ impl Dock {
         }
         let Some(parent) = bitdepth_editor::parent_view(frame) else {
             if bitdepth_editor::on_wayland(frame) {
-                slot.face = FaceState::Faceless;
-                return Err("plugin editors need X11 (unset BLOOM_WAYLAND)".into());
+                let why = "plugin editors need X11 (unset BLOOM_WAYLAND)";
+                slot.face = FaceState::Faceless(why.into());
+                return Err(why.into());
             }
             return Ok(());
         };
         let Some(owner) = studio::editor_owner(st, uid) else {
-            slot.face = FaceState::Faceless;
+            slot.face = FaceState::Faceless("the plugin has no editor".into());
             return Ok(());
         };
         // SAFETY: main thread (the window's frame); the owner comes from a
@@ -706,8 +712,9 @@ impl Dock {
                 Ok(())
             }
             Err(e) => {
-                slot.face = FaceState::Faceless;
-                Err(format!("could not open the plugin's editor: {e}"))
+                let why = format!("could not open the plugin's editor: {e}");
+                slot.face = FaceState::Faceless(why.clone());
+                Err(why)
             }
         }
     }

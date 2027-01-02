@@ -188,16 +188,14 @@ class Bloom:
     project. Every step is asked for over HTTP and checked against what
     Bloom then reports (/api/state, /api/plugin, /api/ui).
 
-    Where Bloom embeds plugin editors (macOS, Windows) its window is open
-    for the editor step. On Linux it embeds none yet (bitdepth-editor:
-    Unsupported; the Linux download says so), so it runs headless there
-    and the editor step fails saying why; the steps after it are still
-    played, and the host log keeps what they did."""
+    Its window is open for the editor step, which opens the plugin's own
+    editor in the dock. On Linux the window is an X11 one under Xvfb
+    (plugin editors are X11 windows), with what it needs beyond the
+    session image from `ci/tools.sh install bloom-window`: its libraries
+    (BLOOM_WINDOW_LIBS) and Mesa's EGL vendor file (BLOOM_EGL_VENDORS)."""
     host = 'bloom'
     # Seconds a step waits for Bloom to show what it was asked for.
     WAIT = 30
-    NO_EDITORS = {'linux': 'Bloom embeds no plugin editors on Linux yet (bitdepth-editor: '
-                           '"embedding a plugin editor is not supported on this platform")'}
 
     def __init__(self, binary):
         self.binary = Path(binary or os.environ.get('BLOOM', ''))
@@ -213,20 +211,30 @@ class Bloom:
     def version(self):
         return self._version
 
+    def command(self, work, environ, os_name):
+        """The command line and environment Bloom starts with for a cell
+        in `work`, on `os_name`."""
+        home = work / 'home'
+        argv = [str(self.binary), 'open', '--no-audio', '--port', '0',
+                '--profile', str(work / 'profile'), '--project', str(work / 'project')]
+        env = dict(environ, HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'),
+                   XDG_DATA_HOME=str(home / '.local/share'))
+        if os_name == 'linux':
+            argv = ['xvfb-run', '-a', '-s', '-screen 0 1280x1024x24'] + argv
+            libs = environ.get('BLOOM_WINDOW_LIBS')
+            if libs:
+                env['LD_LIBRARY_PATH'] = ':'.join(
+                    p for p in (libs, environ.get('LD_LIBRARY_PATH')) if p)
+            if environ.get('BLOOM_EGL_VENDORS'):
+                env['__EGL_VENDOR_LIBRARY_DIRS'] = environ['BLOOM_EGL_VENDORS']
+        return argv, env
+
     def play(self, bundle, fmt, case, work, log):
         """Play the case in Bloom: the steps it recorded and how it ended."""
         home = work / 'home'
         (home / f'.{fmt}').mkdir(parents=True)
         (home / f'.{fmt}' / bundle.name).symlink_to(bundle.resolve())
-        argv = [str(self.binary), 'open', '--no-audio', '--port', '0',
-                '--profile', str(work / 'profile'), '--project', str(work / 'project')]
-        no_editors = self.NO_EDITORS.get(os_name())
-        if no_editors:
-            argv.append('--headless')
-        elif os_name() == 'linux':
-            argv = ['xvfb-run', '-a', '-s', '-screen 0 1280x1024x24'] + argv
-        env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'),
-                   XDG_DATA_HOME=str(home / '.local/share'))
+        argv, env = self.command(work, os.environ, os_name())
         log.write(f'$ {" ".join(argv)}\n')
         log.flush()
         # Its own process group: the end of the cell ends Bloom and Xvfb.
@@ -255,7 +263,7 @@ class Bloom:
                          else f'Bloom\'s API did not answer in {self.WAIT * 2} s')
             else:
                 ended = BloomCell(api['url'], bundle, fmt, case, work, log, steps,
-                                  started=time.monotonic(), no_editors=no_editors).run()
+                                  started=time.monotonic()).run()
         finally:
             try:
                 os.killpg(p.pid, signal.SIGKILL)
@@ -296,9 +304,8 @@ class BloomFailed(Exception):
 class BloomCell:
     """One pass of the seven steps against a running Bloom at `url`."""
 
-    def __init__(self, url, bundle, fmt, case, work, log, steps, started, no_editors=None):
+    def __init__(self, url, bundle, fmt, case, work, log, steps, started):
         self.url, self.bundle, self.fmt, self.case = url, bundle, fmt, case
-        self.no_editors = no_editors
         self.work, self.log, self.steps, self.started = work, log, steps, started
         self.rate = case['sample_rate']
         self.track = self.uid = self.index = None
@@ -425,8 +432,6 @@ class BloomCell:
         return f'insert {self.uid} on track {self.track}, {len(params)} params'
 
     def step_editor(self):
-        if self.no_editors:
-            raise BloomFailed(self.no_editors)
         self.call('POST', '/api/select', {'track': self.track})
         self.call('POST', '/api/ui', {'do': 'expand:' + str(self.uid)})
 
