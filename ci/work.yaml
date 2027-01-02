@@ -44,6 +44,8 @@ instances:
     priority: batch
     isolation: {idmap: isolated, nesting: false, privileged: false}
     caches: none
+    # The coding harness connects to OpenAI through this gateway host.
+    egress: {declared: {hosts: [ab.chatgpt.com]}}
 steps:
   checkout:
     instance: worker
