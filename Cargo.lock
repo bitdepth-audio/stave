@@ -3461,6 +3461,7 @@ dependencies = [
 name = "stave-face"
 version = "0.5.0"
 dependencies = [
+ "libc",
  "stave-alloc-count",
  "stave-core",
  "stave-dsp 0.5.0",
