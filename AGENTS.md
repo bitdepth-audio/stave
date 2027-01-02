@@ -28,6 +28,11 @@ A thread states an outcome and a "done when". Own it through landing on
   `STAVE_OFFLOAD_COMMIT=<rev> scripts/offload.sh macos -- …`, never a
   hand-made `rsync -a` copy: kept mtimes let cargo link crates built from
   another branch.
+- **Image registry.** Work instances can't reach the registry
+  (`box.tail44c8d6.ts.net:8080`); a probe raises an egress-refused alert.
+  Read an image's channels and digests with `ctrl get ctrl:image/<name>`
+  and its events with `ctrl events ctrl:image/<name>`; only the `image`
+  queue (`ci/image/`) talks to the registry.
 - **Three repositories.** stave (framework and Bloom) is at `/src/stave`;
   bitdepth-audio/stave-plugins (the instruments and effects) is at
   `/src/stave-plugins`; bitdepth-audio/bitdepth.audio (the website, GitHub
