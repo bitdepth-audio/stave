@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build ci/image/Dockerfile with the PC's BuildKit and push it to
+# Build ci/image/Dockerfile with the machine's BuildKit and push it to
 # ctrl:image/stave-ci's repository, tagged with this commit (what
 # image.sync catalogs) and its build inputs. The `build` step of
 # ci/image.yaml: a registryPush run on stave-image-1, which ctrl lends the
