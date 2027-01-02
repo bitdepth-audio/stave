@@ -10,6 +10,7 @@ use clack_extensions::audio_ports::{AudioPortFlags, AudioPortInfoBuffer, PluginA
 use clack_extensions::latency::PluginLatency;
 use clack_extensions::note_ports::{NoteDialect, NotePortInfoBuffer, PluginNotePorts};
 use clack_extensions::params::{ParamInfoBuffer, ParamInfoFlags, PluginParams};
+use clack_extensions::preset_discovery::PluginPresetLoad;
 use clack_extensions::state::PluginState;
 use clack_extensions::tail::{PluginTail, TailLength};
 use clack_host::entry::EntryDescriptor;
@@ -116,6 +117,7 @@ fn build(
     let latency_ext: Option<PluginLatency> = shared.get_extension();
     let tail_ext: Option<PluginTail> = shared.get_extension();
     let state_ext: Option<PluginState> = shared.get_extension();
+    let preset_load_ext: Option<PluginPresetLoad> = shared.get_extension();
     let ports_ext: Option<PluginAudioPorts> = shared.get_extension();
     let note_ports_ext: Option<PluginNotePorts> = shared.get_extension();
     let raw = instance.raw_instance() as *const clap_sys::plugin::clap_plugin;
@@ -184,6 +186,7 @@ fn build(
             params_ext,
             latency_ext,
             state_ext,
+            preset_load_ext,
             reported,
         }),
         params,

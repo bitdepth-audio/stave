@@ -35,6 +35,7 @@ pub mod note;
 pub mod opened;
 pub mod param;
 pub mod plugin;
+pub mod preset;
 pub mod realtime;
 pub mod response;
 pub mod stages;

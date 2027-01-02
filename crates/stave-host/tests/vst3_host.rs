@@ -138,6 +138,87 @@ fn state_round_trips_into_a_fresh_instance() {
 }
 
 #[test]
+fn vstpreset_round_trips_state_into_a_fresh_instance() {
+    let path = std::env::temp_dir().join(format!("stave-preset-{}.vstpreset", std::process::id()));
+    let mut source = tilt();
+    source.set_param("tilt", 3.5).unwrap();
+    let expected = source.save_state().unwrap();
+    let expected_controller = source.save_controller_state().unwrap();
+    source.save_preset(&path).unwrap();
+    let preset_bytes = std::fs::read(&path).unwrap();
+    let saved_preset = stave_preset::VstPreset::parse(&preset_bytes).unwrap();
+    assert_eq!(
+        saved_preset.controller(),
+        Some(expected_controller.as_slice())
+    );
+    let mut restored = tilt();
+    restored.load_preset(&path).unwrap();
+    assert_eq!(restored.save_state().unwrap(), expected);
+    assert_eq!(
+        restored.save_controller_state().unwrap(),
+        expected_controller
+    );
+    assert_eq!(find(&restored.params(), "tilt").unwrap().value, 3.5);
+
+    // State equality alone can miss a controller/DSP mismatch. Process the
+    // same signal from both instances after restoring and require a null.
+    let n = 4096;
+    let signal = Sine {
+        frequency_hz: 997.0,
+        amplitude: 0.25,
+        sample_rate: RATE,
+    }
+    .bin_snapped(n);
+    let mut source_render = tilt();
+    source_render.set_param("tilt", 3.5).unwrap();
+    let source_audio =
+        Driver::new(&mut source_render).capture(n as u64, &signal, &NoteSchedule::default());
+    let restored_audio =
+        Driver::new(&mut restored).capture(n as u64, &signal, &NoteSchedule::default());
+    for channel in 0..2 {
+        for (frame, (a, b)) in source_audio
+            .channel(channel)
+            .iter()
+            .zip(restored_audio.channel(channel))
+            .enumerate()
+        {
+            assert!(
+                (a - b).abs() <= 1e-7,
+                "channel {channel}, frame {frame}: {a} != {b}"
+            );
+        }
+    }
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn vstpreset_with_another_class_id_is_rejected_before_loading() {
+    use stave_preset::{ClassId, MetaInfo, VstPreset};
+
+    let path = std::env::temp_dir().join(format!(
+        "stave-foreign-preset-{}.vstpreset",
+        std::process::id()
+    ));
+    let foreign = VstPreset::new(
+        ClassId::from_ascii(*b"0123456789ABCDEF0123456789ABCDEF").unwrap(),
+        b"not plugin state".to_vec(),
+        None,
+        &MetaInfo::default(),
+    )
+    .to_bytes()
+    .unwrap();
+    std::fs::write(&path, foreign).unwrap();
+    let mut plugin = tilt();
+    let before = plugin.save_state().unwrap();
+    assert!(matches!(
+        plugin.load_preset(&path),
+        Err(stave_host::preset::PresetIoError::WrongClass { .. })
+    ));
+    assert_eq!(plugin.save_state().unwrap(), before);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn a_refused_state_load_says_why_in_the_plugin_messages() {
     let mut p = tilt();
     let from = p.messages(0).last().map_or(0, |m| m.index + 1);
@@ -152,4 +233,81 @@ fn a_refused_state_load_says_why_in_the_plugin_messages() {
         messages[0].text,
         "setState: state not loaded: chunk shorter than the fixed header"
     );
+}
+
+fn tilt_clap() -> stave_host::clap::ClapInstance {
+    // SAFETY: Tilt's `clap_entry` is a `clap_plugin_entry`.
+    let entry = unsafe {
+        &*(std::ptr::addr_of!(stave_tilt_vst3::clap_entry)
+            as *const clap_sys::entry::clap_plugin_entry)
+    };
+    let config = HostConfig {
+        sample_rate: SampleRate::new(RATE).unwrap(),
+        max_block: NonZeroUsize::new(BLOCK).unwrap(),
+        ..HostConfig::default()
+    };
+    stave_host::clap::ClapInstance::from_entry(entry, config).unwrap()
+}
+
+/// A CLAP loads a `.vstpreset` through its own `preset-load`: the
+/// plugin, which knows its VST3 build's real class id (pinned ids
+/// included), checks the file, and its `on_error` text is the refusal.
+#[test]
+fn a_clap_loads_a_preset_file_through_its_preset_load() {
+    use stave_preset::{ClassId, MetaInfo, VstPreset};
+
+    let path = std::env::temp_dir().join(format!(
+        "stave-clap-foreign-{}.vstpreset",
+        std::process::id()
+    ));
+    let foreign = VstPreset::new(
+        ClassId::from_ascii(*b"0123456789ABCDEF0123456789ABCDEF").unwrap(),
+        b"not plugin state".to_vec(),
+        None,
+        &MetaInfo::default(),
+    )
+    .to_bytes()
+    .unwrap();
+    std::fs::write(&path, foreign).unwrap();
+    let mut clap = tilt_clap();
+    let before = clap.save_state().unwrap();
+    match clap.load_preset(&path) {
+        Err(stave_host::preset::PresetIoError::Refused { reason }) => {
+            assert!(reason.contains("not this plugin"), "{reason}")
+        }
+        other => panic!("expected the plugin's refusal, got {other:?}"),
+    }
+    assert_eq!(clap.save_state().unwrap(), before);
+
+    let mut vst3 = tilt();
+    vst3.set_param("tilt", 2.0).unwrap();
+    vst3.save_preset(&path).unwrap();
+    clap.load_preset(&path).unwrap();
+    assert_eq!(find(&clap.params(), "tilt").unwrap().value, 2.0);
+    assert_eq!(clap.save_state().unwrap(), vst3.save_state().unwrap());
+    std::fs::remove_file(path).unwrap();
+}
+
+/// One `.vstpreset` for both formats: the CLAP build names its VST3
+/// twin's class id, and the state bytes are the same runtime's.
+#[test]
+fn a_preset_moves_between_the_clap_and_vst3_builds() {
+    let mut clap = tilt_clap();
+    let mut vst3 = tilt();
+    assert_eq!(clap.preset_class(), vst3.preset_class());
+
+    let path =
+        std::env::temp_dir().join(format!("stave-clap-vst3-{}.vstpreset", std::process::id()));
+    clap.set_param("tilt", -2.5).unwrap();
+    clap.save_preset(&path).unwrap();
+    let file = stave_preset::VstPreset::parse(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(file.controller(), None, "a CLAP has no controller chunk");
+    vst3.load_preset(&path).unwrap();
+    assert_eq!(find(&vst3.params(), "tilt").unwrap().value, -2.5);
+
+    vst3.set_param("tilt", 1.5).unwrap();
+    vst3.save_preset(&path).unwrap();
+    clap.load_preset(&path).unwrap();
+    assert_eq!(find(&clap.params(), "tilt").unwrap().value, 1.5);
+    std::fs::remove_file(path).unwrap();
 }
