@@ -229,7 +229,7 @@ pub fn set_model_folders(st: &Shared, folders: Vec<PathBuf>) -> Result<(), Strin
     s.prefs.save()
 }
 
-/// Every model Bloom can find, described, and the captures' responses
+/// Every model Bloom can find, described, and the responses in the model folders
 /// (the folders are read without holding the studio).
 pub fn model_listing(st: &Shared) -> models::Listing {
     let added = model_folders(st);

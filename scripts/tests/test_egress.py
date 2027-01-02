@@ -1,0 +1,80 @@
+"""Every pipeline that installs ci/tools.sh's tools may reach their hosts.
+
+ctrl now admits a new instance that says nothing about egress as
+`declared` with no hosts: the image's (crates.io, npm, Playwright) and the
+machine's repository host (github.com) go through, anything else is
+refused. ci/tools.sh downloads ALSA from snapshot.ubuntu.com, rustup and
+both toolchains from static.rust-lang.org, and GitHub release assets,
+which github.com redirects to release-assets.githubusercontent.com. So
+work-e472fa94's `checks` (m-b1a0c106) exited 22 at `ci/tools.sh install
+alsa` with curl's 403, and the agent's own attempts raised the
+egress-refused alert m-01a2c96f (2026-12-31). Each instance of a pipeline
+that runs `ci/tools.sh install` now declares those hosts.
+"""
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+TOOLS = ROOT / 'ci' / 'tools.sh'
+# Hosts a download from a host in ci/tools.sh is redirected to.
+REDIRECTS = {
+    'github.com': {'release-assets.githubusercontent.com', 'objects.githubusercontent.com'},
+}
+
+
+def tools_hosts():
+    hosts = set(re.findall(r'https://([a-z0-9.-]+)/', TOOLS.read_text()))
+    for host in list(hosts):
+        hosts |= REDIRECTS.get(host, set())
+    return hosts
+
+
+def installers():
+    """The pipeline files with a step that runs `ci/tools.sh install`."""
+    return [p for p in sorted((ROOT / 'ci').rglob('*.yaml'))
+            if re.search(r'tools\.sh,? install', p.read_text())]
+
+
+def instances(path):
+    """Each instance of a pipeline file and the egress hosts it declares."""
+    text = path.read_text().split('\ninstances:\n', 1)[1]
+    text = re.split(r'\n\S', text, maxsplit=1)[0]
+    out, name, in_hosts = {}, None, False
+    for line in text.splitlines():
+        m = re.match(r'^  ([a-z][a-z0-9-]*):\s*$', line)
+        if m:
+            name, in_hosts = m.group(1), False
+            out[name] = None
+        elif name and re.match(r'^\s+hosts:\s*$', line):
+            in_hosts = True
+            out[name] = set()
+        elif in_hosts and (m := re.match(r'^\s+- ([a-z0-9.-]+)\s*$', line)):
+            out[name].add(m.group(1))
+        else:
+            in_hosts = False
+    return out
+
+
+class Egress(unittest.TestCase):
+    def test_tools_hosts(self):
+        self.assertTrue({'snapshot.ubuntu.com', 'static.rust-lang.org', 'github.com',
+                         'release-assets.githubusercontent.com'} <= tools_hosts())
+
+    def test_installers_found(self):
+        names = {str(p.relative_to(ROOT)) for p in installers()}
+        self.assertTrue({'ci/land.yaml', 'ci/work.yaml', 'ci/stave-plugins/land.yaml'} <= names, names)
+
+    def test_every_installer_declares_tools_hosts(self):
+        need = tools_hosts()
+        for path in installers():
+            found = instances(path)
+            self.assertTrue(found, path)
+            for name, hosts in found.items():
+                with self.subTest(pipeline=str(path.relative_to(ROOT)), instance=name):
+                    self.assertIsNotNone(hosts, 'declares no egress hosts')
+                    self.assertFalse(need - hosts, 'missing egress hosts')
+
+
+if __name__ == '__main__':
+    unittest.main()
