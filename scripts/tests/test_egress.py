@@ -10,6 +10,13 @@ work-e472fa94's `checks` (m-b1a0c106) exited 22 at `ci/tools.sh install
 alsa` with curl's 403, and the agent's own attempts raised the
 egress-refused alert m-01a2c96f (2026-12-31). Each instance of a pipeline
 that runs `ci/tools.sh install` now declares those hosts.
+
+The same holds for stave-plugins' scripts/prepare.sh, which both landing
+gates run (stave's through ci/plugins.sh): its scripts/splinter-samples.sh
+pip-installs numpy and soundfile from PyPI and fetches Splinter's sources
+from raw.githubusercontent.com. A warm cache hid it until the gates were
+unpinned; land-41e04edd then ran cold and exited 1 at `plugins` with a
+403 on /simple/numpy/ (m-01a2d45b, 2027-01-02).
 """
 from pathlib import Path
 import re
@@ -28,6 +35,15 @@ def tools_hosts():
     for host in list(hosts):
         hosts |= REDIRECTS.get(host, set())
     return hosts
+# scripts/prepare.sh's downloads in bitdepth-audio/stave-plugins (pip's index
+# and its wheels, and samples.py's raw_url).
+PREPARE_HOSTS = {'pypi.org', 'files.pythonhosted.org', 'raw.githubusercontent.com'}
+
+
+def preparers():
+    """The pipeline files with a step that runs stave-plugins' scripts/prepare.sh."""
+    return [p for p in sorted((ROOT / 'ci').rglob('*.yaml'))
+            if re.search(r'scripts/prepare\.sh|ci/plugins\.sh', p.read_text())]
 
 
 def installers():
@@ -74,6 +90,19 @@ class Egress(unittest.TestCase):
                 with self.subTest(pipeline=str(path.relative_to(ROOT)), instance=name):
                     self.assertIsNotNone(hosts, 'declares no egress hosts')
                     self.assertFalse(need - hosts, 'missing egress hosts')
+
+    def test_preparers_found(self):
+        names = {str(p.relative_to(ROOT)) for p in preparers()}
+        self.assertTrue({'ci/land.yaml', 'ci/stave-plugins/land.yaml'} <= names, names)
+
+    def test_every_preparer_declares_prepare_hosts(self):
+        for path in preparers():
+            found = instances(path)
+            self.assertTrue(found, path)
+            for name, hosts in found.items():
+                with self.subTest(pipeline=str(path.relative_to(ROOT)), instance=name):
+                    self.assertIsNotNone(hosts, 'declares no egress hosts')
+                    self.assertFalse(PREPARE_HOSTS - hosts, 'missing egress hosts')
 
 
 if __name__ == '__main__':

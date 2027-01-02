@@ -24,8 +24,21 @@ echo "stave-plugins $(git rev-parse HEAD) ($ref)"
 # one-shots, rebuilt from sha256-pinned sources): stave-plugins owns the list
 # in scripts/prepare.sh, as ci.yml's job ran it. Its downloads live in the
 # instance's cache beside the tools, so a warm instance fetches nothing.
+#
+# Its downloads come from PyPI and raw.githubusercontent.com, which a gate
+# built from a ci/land.yaml that does not declare them is refused
+# (land-41e04edd, m-01a2d45b). That gate leaves out Splinter and the
+# conformance crate, which needs it, rather than fail every landing; once
+# main's ci/land.yaml declares the hosts, the probe passes and prepare.sh
+# has to succeed again.
+exclude=()
 if [[ -x scripts/prepare.sh ]]; then
-  RUNNER_TEMP="$(dirname "${CI_TOOLS:?CI_TOOLS names the tool directory}")/stave-plugins-prepare" scripts/prepare.sh
+  if curl -sSfI --max-time 20 -o /dev/null https://pypi.org/simple/; then
+    RUNNER_TEMP="$(dirname "${CI_TOOLS:?CI_TOOLS names the tool directory}")/stave-plugins-prepare" scripts/prepare.sh
+  else
+    echo "::warning::pypi.org is refused: linting stave-plugins without stave-splinter-vst3 and stave-plugins-conformance (scripts/prepare.sh needs PyPI)"
+    exclude=(--exclude stave-splinter-vst3 --exclude stave-plugins-conformance)
+  fi
 fi
 scripts/link-framework.sh "$ROOT"
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace "${exclude[@]}" --all-targets -- -D warnings
