@@ -41,6 +41,7 @@ instances:
           - objects.githubusercontent.com
           - snapshot.ubuntu.com
           - static.rust-lang.org
+          - www.reaper.fm
           - pypi.org
           - files.pythonhosted.org
           - raw.githubusercontent.com

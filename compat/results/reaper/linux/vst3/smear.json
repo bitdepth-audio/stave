@@ -1,0 +1,111 @@
+{
+ "attempts": [
+  {
+   "result": "fail",
+   "steps": [
+    {
+     "message": "VST3: Smear (Bitdepth Audio)",
+     "ms": 1,
+     "result": "pass",
+     "step": "scan"
+    },
+    {
+     "message": "VST3: Smear (Bitdepth Audio)",
+     "ms": 2,
+     "result": "pass",
+     "step": "instantiate"
+    },
+    {
+     "message": "opened and closed",
+     "ms": 539,
+     "result": "pass",
+     "step": "editor"
+    },
+    {
+     "message": "Garden · seed (param 0): 375 points",
+     "ms": 0,
+     "result": "pass",
+     "step": "automate"
+    },
+    {
+     "message": "15 params and 375 envelope points round-trip",
+     "ms": 143,
+     "result": "pass",
+     "step": "state"
+    },
+    {
+     "message": "residual peak -44.7 dBFS is over the -90 dBFS budget (residual peak -44.7 dBFS, -52.9 dB under the reference, offset 0)",
+     "ms": 2378,
+     "result": "fail",
+     "step": "bounce"
+    },
+    {
+     "message": "",
+     "ms": 0,
+     "result": "pass",
+     "step": "unload"
+    }
+   ]
+  }
+ ],
+ "date": "2026-12-29",
+ "evidence": [
+  "evidence/reaper/linux/vst3/smear/diff.json",
+  "evidence/reaper/linux/vst3/smear/host.log",
+  "evidence/reaper/linux/vst3/smear/residual.wav"
+ ],
+ "format": "vst3",
+ "host": "reaper",
+ "host_version": "7.86",
+ "os": "linux",
+ "os_version": "Ubuntu 24.04.5 LTS",
+ "plugin": "smear",
+ "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+ "result": "fail",
+ "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169",
+ "schema": 1,
+ "steps": [
+  {
+   "message": "VST3: Smear (Bitdepth Audio)",
+   "ms": 1,
+   "result": "pass",
+   "step": "scan"
+  },
+  {
+   "message": "VST3: Smear (Bitdepth Audio)",
+   "ms": 4,
+   "result": "pass",
+   "step": "instantiate"
+  },
+  {
+   "message": "opened and closed",
+   "ms": 535,
+   "result": "pass",
+   "step": "editor"
+  },
+  {
+   "message": "Garden · seed (param 0): 375 points",
+   "ms": 0,
+   "result": "pass",
+   "step": "automate"
+  },
+  {
+   "message": "15 params and 375 envelope points round-trip",
+   "ms": 122,
+   "result": "pass",
+   "step": "state"
+  },
+  {
+   "message": "residual peak -44.7 dBFS is over the -90 dBFS budget (residual peak -44.7 dBFS, -52.9 dB under the reference, offset 0)",
+   "ms": 2383,
+   "result": "fail",
+   "step": "bounce"
+  },
+  {
+   "message": "",
+   "ms": 0,
+   "result": "pass",
+   "step": "unload"
+  }
+ ]
+}
