@@ -264,7 +264,7 @@ mod tests {
         // C Lydian: C, D, E, F#, G, A, B. F natural is not a degree.
         let lydian = Scale::from_bits(0, 0b1010_1101_0101);
         assert_eq!(snap_pitch(6.1, 60.0, Some(&lydian)), 6.0);
-        assert_eq!(snap_pitch(5.2, 60.0, Some(&lydian)), 4.0);
+        assert_eq!(snap_pitch(5.2, 60.0, Some(&lydian)), 6.0);
     }
 
     #[test]

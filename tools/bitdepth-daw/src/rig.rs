@@ -915,8 +915,8 @@ mod low_latency_tests {
         assert_eq!(lane.len(), 2);
         assert_eq!(lane[0].0, 0);
         assert_eq!(lane[1].0, 192_000);
-        assert_eq!(lane[0].1.key, h.context(0.0).key);
-        assert_eq!(lane[0].1.chord_tones, h.context(0.0).chord_tones);
+        assert_eq!(lane[0].1.key(), h.context(0.0).key());
+        assert_eq!(lane[0].1.chord_tones(), h.context(0.0).chord_tones());
     }
 
     fn insert(uid: u32) -> crate::session::Insert {

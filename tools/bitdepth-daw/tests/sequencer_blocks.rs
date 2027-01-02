@@ -104,6 +104,7 @@ fn play(s: &mut Sequenced, positions: impl Iterator<Item = u64>) {
                 position,
                 ..Transport::default()
             },
+            harmony: None,
             pool: &pool,
         };
         s.process(&mut cx);

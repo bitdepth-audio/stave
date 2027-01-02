@@ -54,6 +54,7 @@ fn runner(
                 position: if playing { k * N as u64 } else { 36_000 },
                 ..Transport::default()
             },
+            harmony: None,
             pool: &InlinePool,
         });
         black_box((&l, &r));
