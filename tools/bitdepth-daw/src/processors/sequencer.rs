@@ -368,6 +368,13 @@ impl Processor for Sequenced {
         self.inner.tail()
     }
 
+    /// Resets the instrument, and the next block starts playback afresh
+    /// (controllers chased), as a fresh sequencer's first would.
+    fn reset(&mut self) {
+        self.expected = None;
+        self.inner.reset();
+    }
+
     /// Stopped, the notes come only as live events; playing, the sequencer
     /// makes them from the timeline, so it never sleeps.
     fn may_sleep(&self, transport: &bitdepth_engine::Transport) -> bool {

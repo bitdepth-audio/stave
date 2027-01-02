@@ -97,11 +97,12 @@ class SiteFacts(unittest.TestCase):
     def test_a_format_ships_when_the_quick_start_documents_it(self):
         formats = {f['id']: f['status'] for f in site_facts.formats(self.stave)}
         self.assertEqual(formats['stems'], 'shipped')
-        self.assertEqual(formats['dawproject'], 'coming')
+        self.assertEqual(formats['dawproject'], 'shipped')
+        self.assertEqual(formats['ableton'], 'coming')
         qs = self.stave / 'docs/quick-start.md'
-        qs.write_text(qs.read_text() + '- **DAWproject:** File › Open reads a .dawproject.\n')
+        qs.write_text(qs.read_text() + '- **Ableton Live:** File › Import reads a .als set.\n')
         commit(self.stave)
-        self.assertEqual({f['id']: f['status'] for f in site_facts.formats(self.stave)}['dawproject'], 'shipped')
+        self.assertEqual({f['id']: f['status'] for f in site_facts.formats(self.stave)}['ableton'], 'shipped')
 
     def test_a_plugin_shows_the_budgets_of_the_models_it_uses(self):
         v = site_facts.verification(self.stave, self.plugins)

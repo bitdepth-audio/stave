@@ -91,6 +91,58 @@
       "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": false,
+      "title": "Import DAWproject"
+    },
+    "description": "Create a new Bloom project from a .dawproject file (the open interchange format Bitwig Studio, Studio One and others save) and open it, replacing the open project (save it first if it matters). Tracks, groups, returns and sends, the mixer, audio and MIDI clips with fades, notes, tempo and meter, volume/pan/send automation and VST3/CLAP plugins with their state are mapped; audio is copied into the project. Everything that did not map exactly is returned as report and saved as Import report.txt in the project.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "description": "Absolute path of the .dawproject file.",
+          "type": "string"
+        },
+        "into": {
+          "description": "Absolute folder to create the new project in (default ~/Music/Bitdepth).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "type": "object"
+    },
+    "name": "import_dawproject",
+    "title": "Import DAWproject"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Export DAWproject"
+    },
+    "description": "Write the open project as a .dawproject file (the open interchange format Bitwig Studio, Studio One and others open), with its audio and plugin states inside. Tracks, groups, returns and sends, the mixer, audio and MIDI clips with fades, notes with their expression, tempo and meter, volume/pan/send automation and VST3/CLAP/AU plugins are written; everything that could not be is returned as report.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "description": "Absolute path for the .dawproject file (default: Exports/<project>.dawproject).",
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "name": "export_dawproject",
+    "title": "Export DAWproject"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
       "title": "Open project"
     },
     "description": "Open an existing Bloom project folder (one holding session.json), replacing the open project (unsaved changes are discarded).",
@@ -109,6 +161,35 @@
     },
     "name": "open_project",
     "title": "Open project"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Import Ableton Live set"
+    },
+    "description": "Create a new Bloom project from an Ableton Live 10, 11, or 12 .als set. Arrangement tracks, groups, audio and MIDI clips, notes, tempo and meter are mapped where possible. Audio files are copied into the new project. Unsupported devices, automation and other unmapped items are listed in Import report.txt and returned. The current open project may be replaced; save it first if its unsaved changes matter.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "description": "Absolute path to the .als file.",
+          "type": "string"
+        },
+        "into": {
+          "description": "Optional absolute folder under which to create the new Bloom project; defaults to ~/Music/Bitdepth.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "type": "object"
+    },
+    "name": "import_ableton_set",
+    "title": "Import Ableton Live set"
   },
   {
     "annotations": {

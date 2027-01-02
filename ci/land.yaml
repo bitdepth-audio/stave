@@ -15,23 +15,50 @@
 # not here; perf.yml and references.yml are path-filtered and not merge
 # gates there, and main-postmerge.yml runs after a merge.
 #
-# One instance, made for the pipeline and removed after it; its stable
-# name keeps the cache at /cache warm: Cargo's registry, one target
-# directory per step (cargo holds a target directory's lock for a whole
-# build) and the pinned tools of ci/tools.sh under /cache/tools.
+# One instance, made for the pipeline and removed after it, with its cache
+# at /cache: Cargo's registry, one target directory per step (cargo holds a
+# target directory's lock for a whole build) and the pinned tools of
+# ci/tools.sh under /cache/tools. It is not pinned to a machine: placement
+# prefers the machine that already holds this instance's cache volumes,
+# then the one with the most free CPU (ctrl's
+# candidates_prefer_warm_volumes_then_free_cpu; ctrl's own ci/land.yaml is
+# unpinned the same way). So the gate stays on its warm machine whenever it
+# fits there, and runs cold once anywhere else.
+#
+# The gates run on ctrl:image/stave-ci, so every landing queues the image
+# build at the commit it landed (ci/image.yaml): a pin change rebuilds it,
+# anything else rebuilds from BuildKit's cache.
+then:
+  - queue: "ctrl:queue/bitdepth-audio/image"
+    rev: "$(steps.checkout.outputs.commit)"
 instances:
   stave-gate-1:
     kind: container
-    image: {image: "ctrl:image/session", channel: stable}
-    placement: {machine: "ctrl:machine/pc"}
+    # ci/tools.sh's pins baked in (ci/image/); github-runner.yaml runs on it too.
+    image: {image: "ctrl:image/stave-ci", channel: stable}
     resources:
-      # The PC's ctrl project has 16 GiB beyond ctrl's own instances: a
-      # ceiling above that is never placed.
       requests: {cpuMillis: 8000, memoryBytes: 8589934592, diskBytes: 42949672960}
       limits: {cpuMillis: 8000, memoryBytes: 15032385536, diskBytes: 42949672960, processes: 20000}
     # pinned: a landing gate; equal-class gates wait their turn instead of preempting each other (ctrl m-fe42542f)
     priority: gate
     isolation: {idmap: isolated, nesting: false, privileged: false}
+    # ci/tools.sh's downloads: ALSA, rustup and the toolchains, and GitHub
+    # release assets (github.com redirects them). ctrl refuses any host an
+    # instance does not declare (m-01a2c96f); scripts/tests/test_egress.py.
+    # Then stave-plugins' scripts/prepare.sh: PyPI (numpy, soundfile) and
+    # raw.githubusercontent.com (Splinter's sources), m-01a2d45b.
+    egress:
+      declared:
+        hosts:
+          - github.com
+          - release-assets.githubusercontent.com
+          - objects.githubusercontent.com
+          - snapshot.ubuntu.com
+          - static.rust-lang.org
+          - www.reaper.fm
+          - pypi.org
+          - files.pythonhosted.org
+          - raw.githubusercontent.com
 steps:
   checkout:
     instance: stave-gate-1
@@ -43,26 +70,90 @@ steps:
           - -eu
           - -c
           - |
-            # The entry onto main as it is now, so an entry main moved past
+            # The entries onto main as it is now, so an entry main moved past
             # while it waited is replayed by ctrl, not refused by `land`
-            # (m-cca8a75d). An entry on main stays itself (--ff); one that
-            # conflicts fails here, before anything is built. As ctrl's
-            # ci/land.yaml checkout, its single-candidate path.
-            entry=$(git rev-parse --verify HEAD)
-            main=$(git rev-parse --verify refs/remotes/origin/main)
-            git switch --quiet --detach "$main"
-            if ! git -c core.hooksPath=/dev/null -c user.name='bitdepth-audio land' \
-              -c user.email=land@bitdepth-audio.invalid \
-              merge --ff --no-edit --no-gpg-sign "$entry"; then
-              git diff --name-only --diff-filter=U >&2
-              printf '%s conflicts with main (%s): merge main into the branch and land the new commit\n' \
-                "$entry" "$main" >&2
-              exit 1
+            # (m-cca8a75d). Ported from ctrl's ci/land.yaml checkout, less its
+            # merge drivers and generated files, which this repository has
+            # none of (m-498ea012). A batch (CTRL_LANDING_CANDIDATES, full
+            # commit ids in queue order) merges each candidate --no-ff onto
+            # the last; one that conflicts is left out and reported, and
+            # ctrl retries it alone. A failing batch is not searched here:
+            # ctrl's queue copies the result to every candidate and runs
+            # smaller batches of them until the bad one fails alone, and
+            # that failure returns to its thread. With no candidates this is
+            # one entry, as before: an entry on main stays itself (--ff).
+            first=$(git rev-parse --verify HEAD)
+            base=$(git rev-parse --verify refs/remotes/origin/main)
+            git switch --quiet --detach "$base"
+            git_merge() {
+              git -c core.hooksPath=/dev/null -c user.name='bitdepth-audio land' \
+                -c user.email=land@bitdepth-audio.invalid "$@"
+            }
+            mode=--ff
+            if [ -n "${CTRL_LANDING_CANDIDATES:-}" ]; then
+              # ctrl supplies only full object ids; the source checkout
+              # fetches remote heads and the first candidate.
+              set -f
+              set -- $CTRL_LANDING_CANDIDATES
+              mode=--no-ff
+            else
+              set -- "$first"
             fi
-            printf 'commit=%s\n' "$(git rev-parse --verify HEAD)" >> "$CTRL_OUTPUT"
+            results=
+            accepted=0
+            deferred=0
+            for candidate do
+              if [ "$deferred" -eq 1 ] || ! git cat-file -e "$candidate^{commit}" 2>/dev/null; then
+                deferred=1
+                printf 'Candidate %s needs a dedicated source fetch\n' "$candidate"
+                results="$results deferred"
+                continue
+              fi
+              onto=$(git rev-parse --verify HEAD)
+              if ! git_merge merge "$mode" --no-edit --no-gpg-sign "$candidate"; then
+                conflicted=$(git diff --name-only --diff-filter=U)
+                if [ -z "$conflicted" ]; then
+                  printf 'Cannot merge candidate %s onto %s\n' "$candidate" "$onto" >&2
+                  exit 1
+                fi
+                # Each file's conflicting hunks, then the list: the end of
+                # the output is what the work thread's return quotes.
+                printf '%s\n' "$conflicted" | while read -r f; do
+                  if [ -f "$f" ]; then
+                    awk -v f="$f" '/^<<<<<<< /{c=1} c&&n<30{print f ": " $0; n++} /^>>>>>>> /{c=0}' "$f" >&2
+                  fi
+                done
+                printf 'Candidate %s conflicts with main (%s) in:\n' "$candidate" "$onto" >&2
+                printf '%s\n' "$conflicted" | while read -r f; do
+                  hunks=$( [ -f "$f" ] && grep -c '^<<<<<<< ' "$f" || true)
+                  if [ "${hunks:-0}" -gt 0 ]; then
+                    printf '%s: %s hunks, %s lines\n' "$f" "$hunks" \
+                      "$(awk '/^<<<<<<< /{c=1} c{n++} /^>>>>>>> /{c=0} END{print n+0}' "$f")" >&2
+                  else
+                    printf '%s: changed on one side, deleted on the other\n' "$f" >&2
+                  fi
+                done
+                if [ "$#" -eq 1 ]; then
+                  printf 'merge main into the branch and land the new commit\n' >&2
+                  exit "$CTRL_LANDING_CONFLICT_EXIT"
+                fi
+                git merge --abort
+                results="$results conflict"
+                continue
+              fi
+              accepted=$((accepted + 1))
+              results="$results merged"
+              printf 'Candidate %s on %s is included as %s\n' "$candidate" "$onto" "$(git rev-parse --verify HEAD)"
+            done
+            printf 'batch-results=%s\n' "${results# }" >> "$CTRL_OUTPUT"
+            if [ "$accepted" -gt 0 ]; then
+              printf 'commit=%s\n' "$(git rev-parse --verify HEAD)" >> "$CTRL_OUTPUT"
+            fi
             git log -1 --oneline
       source: {repository: bitdepth-audio/stave, rev: main, path: /src/stave}
       workdir: /src/stave
+      # ctrl sets the candidates of a batch; empty, one entry.
+      env: {CTRL_LANDING_CANDIDATES: "", CTRL_LANDING_CONFLICT_EXIT: "42"}
   # rust-toolchain.toml's toolchain, the MSRV's and the rest, pinned in ci/tools.sh; every
   # cargo step runs through `ci/tools.sh run`, never the image's own Rust.
   tools:
@@ -163,6 +254,18 @@ steps:
       program: {program: command, argv: [bash, ci/tools.sh, run, cargo, test, -p, stave-core, -p, stave-telemetry, --test, loom, --release, --locked]}
       workdir: /src/stave
       env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave/loom, RUSTFLAGS: "--cfg loom"}
+  # A face's main-thread cost per live frame (stave-face tests/frame_budget.rs,
+  # m-ac441dae), relative to main's (ci/face-budget.sh, m-96fb69dd). It
+  # needs every other cargo step, so its rounds run alone on stave-gate-1.
+  # FACE_BUDGET_ENFORCE: "1": the ratio decides, the absolute 8 ms only
+  # reports (its controls passed here first, land-ba5577bd).
+  face-budget:
+    instance: stave-gate-1
+    needs: [file-sizes, view-bindings, plugin-rules, vocabulary, purity, golden-sizes, compat, offload-events, kani-list, script-tests, local-leaks, machine-paths, offload-reap, deps, portable, loom, plugins, msrv, linux-build, linux-tilt, linux-test, linux-doctest, windows-clippy, windows-clippy-standalone, windows-rustdoc, linux-clippy, linux-clippy-standalone, linux-rustdoc, validator-tools, validators-build, clap-validator, vst3-validator, exports, host-opens-bundle]
+    run:
+      program: {program: command, argv: [bash, ci/tools.sh, run, bash, ci/face-budget.sh]}
+      workdir: /src/stave
+      env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave/face-budget, FACE_BUDGET_ENFORCE: "1"}
 
   # ci.yml `plugins`: stave-plugins built and linted against this commit.
   plugins:
@@ -305,13 +408,15 @@ steps:
       workdir: /src/stave
       env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave/validators}
 
+  # Skipped when checkout merged nothing (every candidate conflicted or was deferred).
   land:
     instance: stave-gate-1
-    needs: [checkout, file-sizes, view-bindings, plugin-rules, vocabulary, purity, golden-sizes, compat, offload-events, kani-list, script-tests, local-leaks, machine-paths, offload-reap, deps, portable, loom, plugins, msrv, linux-test, linux-doctest, linux-clippy-standalone, linux-rustdoc, windows-clippy-standalone, windows-rustdoc, exports, host-opens-bundle]
+    skipIfOutputMissing: true
+    needs: [checkout, file-sizes, view-bindings, plugin-rules, vocabulary, purity, golden-sizes, compat, offload-events, kani-list, script-tests, local-leaks, machine-paths, offload-reap, deps, portable, loom, face-budget, plugins, msrv, linux-test, linux-doctest, linux-clippy-standalone, linux-rustdoc, windows-clippy-standalone, windows-rustdoc, exports, host-opens-bundle]
     run:
       program:
         program: land
         repository: bitdepth-audio/stave
         path: /src/stave
-        # The entry, merged onto main by `checkout`.
+        # The entries, merged onto main by `checkout`.
         commit: "$(steps.checkout.outputs.commit)"

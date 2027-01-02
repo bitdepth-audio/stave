@@ -67,6 +67,9 @@ pub struct Studio {
     chat: crate::chat::Chat,
     /// Settings management, plug-in rescans and the like (the menu bar's).
     admin: admin::Admin,
+    /// DAWproject imports and exports running off the window's thread:
+    /// what to say when each is done.
+    interchange: Vec<std::sync::mpsc::Receiver<Result<String, String>>>,
 }
 
 impl Studio {
@@ -124,6 +127,7 @@ impl Studio {
             admin: admin::Admin::default(),
             chat: crate::chat::Chat::default(),
             develop: Default::default(),
+            interchange: Vec::new(),
         }
     }
 
@@ -198,6 +202,14 @@ impl Studio {
                 r = studio::set_transport(st, |t| t.metronome = !t.metronome);
             }
             Command::ImportAudio => self.import_audio(s),
+            Command::ImportAls => {
+                r = self.import_als(s);
+                if r.is_ok() {
+                    note = Ok(Some(
+                        "Live set imported. Review Import report.txt in the new project.".into(),
+                    ));
+                }
+            }
             Command::ExportSettings => note = admin::export(st),
             Command::ImportSettings => {
                 let held = admin::Held {
@@ -236,6 +248,44 @@ impl Studio {
                     r = studio::export_midi(st, Some(dest)).map(|(_, report)| {
                         note = Ok(Some(format!("Exported {} MIDI track(s), {} note(s); dropped tuning/expression on {} note(s)", report.tracks, report.notes, report.dropped_expression)));
                     });
+                }
+            }
+            Command::ImportDawproject if s.dirty => {
+                r = Err(
+                    "save the project first: Import DAWproject opens the imported one in its place"
+                        .into(),
+                );
+            }
+            Command::ImportDawproject => {
+                if let Some(file) = crate::finder::FileDialog::new()
+                    .set_title("Import DAWproject")
+                    .add_filter("DAWproject", &["dawproject"])
+                    .pick_file()
+                {
+                    let st = st.clone();
+                    self.interchange
+                        .push(in_background(move || studio::import_dawproject(&st, &file)));
+                    note = Ok(Some("Importing the DAWproject…".into()));
+                }
+            }
+            Command::ExportDawproject => {
+                if let Some(dest) = crate::finder::FileDialog::new()
+                    .set_title("Export DAWproject")
+                    .set_directory(std::path::Path::new(&s.folder).join("Exports"))
+                    .set_file_name(format!(
+                        "{}.dawproject",
+                        std::path::Path::new(&s.folder)
+                            .file_name()
+                            .map_or("Bitdepth".into(), |n| n.to_string_lossy())
+                    ))
+                    .add_filter("DAWproject", &["dawproject"])
+                    .save_file()
+                {
+                    let st = st.clone();
+                    self.interchange.push(in_background(move || {
+                        studio::export_dawproject_to(&st, dest)
+                    }));
+                    note = Ok(Some("Exporting the DAWproject…".into()));
                 }
             }
             Command::About => self.about.open = !self.about.open,
@@ -283,6 +333,31 @@ impl Studio {
             self.browser
                 .import(&self.st, f, track.take(), s.transport.start);
         }
+    }
+
+    /// File › Import Ableton Live Set: create a separate project, then use
+    /// the normal Open flow so unsaved work is handled by the project dialog.
+    fn import_als(&mut self, s: &Snapshot) -> Result<(), String> {
+        let Some(file) = crate::finder::FileDialog::new()
+            .set_title("Import Ableton Live Set")
+            .add_filter("Ableton Live Set", &["als"])
+            .pick_file()
+        else {
+            return Ok(());
+        };
+        let bytes = std::fs::read(&file)
+            .map_err(|error| format!("could not read {}: {error}", file.display()))?;
+        let live = crate::projects::als::read(&bytes)
+            .map_err(|error| format!("{}: {error}", file.display()))?;
+        let catalog = studio::catalog(&self.st);
+        let (project, _imported) = crate::projects::als::write_project_with_catalog(
+            &live,
+            &file,
+            &crate::projects::root(),
+            &catalog,
+        )?;
+        self.projects.open(project, s, &self.st)?;
+        Ok(())
     }
 
     /// What the menu bar shows that follows the studio and the window.
@@ -493,6 +568,14 @@ impl eframe::App for Studio {
         }
         let picked = &self.arrange.clips.selected;
         said = self.export.show(ctx, &s, &self.st, picked).or(said);
+        self.interchange.retain(|rx| match rx.try_recv() {
+            Ok(done) => {
+                said = Some(done.unwrap_or_else(|e| e));
+                false
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => true,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => false,
+        });
         if said.is_some() {
             self.flash = said;
         }
@@ -794,6 +877,17 @@ fn window_unseen(frame: &eframe::Frame) -> bool {
 #[cfg(target_arch = "wasm32")]
 fn window_unseen(_frame: &eframe::Frame) -> bool {
     false
+}
+
+/// Run `work` on a thread of its own; its outcome arrives on the receiver.
+fn in_background(
+    work: impl FnOnce() -> Result<String, String> + Send + 'static,
+) -> std::sync::mpsc::Receiver<Result<String, String>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(work());
+    });
+    rx
 }
 
 #[cfg(test)]

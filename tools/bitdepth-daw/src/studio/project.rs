@@ -37,6 +37,9 @@ pub enum Op {
     SaveAs(PathBuf),
     CollectAs(PathBuf),
     SaveTemplate(String),
+    /// Read every plugin's state into the session and keep a copy of it
+    /// (with its folder) for work that runs off the main thread.
+    Snapshot,
     /// Take (true) or throw away (false) a crashed run's unsaved work.
     Recover(bool),
     RoutingHistory {
@@ -68,6 +71,7 @@ pub struct Project {
     offer: Option<Session>,
     queue: Vec<(Op, mpsc::Sender<Result<(), String>>)>,
     last_collect: Option<CollectReport>,
+    last_snapshot: Option<(Session, PathBuf)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -390,6 +394,10 @@ impl Studio {
                 Ok(())
             }
             Op::SaveTemplate(name) => self.save_template(&projects::templates(), &name),
+            Op::Snapshot => {
+                self.project.last_snapshot = Some((self.file(), self.dir.clone()));
+                Ok(())
+            }
             Op::Recover(take) => {
                 self.recover(take);
                 Ok(())
@@ -597,6 +605,74 @@ pub fn collect_as(st: &Shared, dir: PathBuf) -> Result<CollectReport, String> {
         .ok_or_else(|| "collect report was not returned".into())
 }
 
+/// The session with each plugin's current state, and its project folder.
+fn session_file(st: &Shared) -> Result<(Session, PathBuf), String> {
+    request(st, Op::Snapshot)?;
+    crate::studio::lock(st)
+        .project
+        .last_snapshot
+        .take()
+        .ok_or_else(|| "the session snapshot was not returned".into())
+}
+
+/// Export the open project as a `.dawproject` at `file` (default
+/// `Exports/<project>.dawproject` in it): the file and what did not map.
+/// The audio is read and the archive written with the studio unlocked.
+pub fn export_dawproject(
+    st: &Shared,
+    file: Option<PathBuf>,
+) -> Result<(PathBuf, crate::projects::import_report::ImportReport), String> {
+    let (session, dir) = session_file(st)?;
+    let catalog = crate::studio::catalog(st);
+    let file = file.unwrap_or_else(|| {
+        dir.join("Exports")
+            .join(format!("{}.dawproject", projects::name(&dir)))
+    });
+    let report = crate::dawproject::export::write_file(&session, &dir, &file, &catalog)?;
+    Ok((file, report))
+}
+
+/// File › Import DAWproject: `file` as a new project under the projects
+/// folder, then opened; what the window says about it. Runs on the
+/// calling thread (not the window's): the audio is decoded here.
+pub fn import_dawproject(st: &Shared, file: &Path) -> Result<String, String> {
+    let (project, mapped) = crate::dawproject::import::write_project(
+        file,
+        &projects::root(),
+        &crate::studio::catalog(st),
+        import_rate(st),
+    )?;
+    request(st, Op::Open(project.clone()))?;
+    Ok(crate::dawproject::summary(
+        &format!("Imported ‘{}’", projects::name(&project)),
+        &mapped.report,
+        "Import report.txt in the project",
+    ))
+}
+
+/// File › Export DAWproject: the open project to `file`, with what did
+/// not map beside it (`… report.txt`); what the window says about it.
+pub fn export_dawproject_to(st: &Shared, file: PathBuf) -> Result<String, String> {
+    let (file, report) = export_dawproject(st, Some(file))?;
+    let name = file
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let beside = format!(
+        "{} report.txt",
+        file.file_stem()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+    );
+    if !report.items.is_empty() {
+        std::fs::write(file.with_file_name(&beside), report.text())
+            .map_err(|e| format!("could not write the export report: {e}"))?;
+    }
+    Ok(crate::dawproject::summary(
+        &format!("Exported {name}"),
+        &report,
+        &format!("{beside} beside it"),
+    ))
+}
+
 pub fn request(st: &Shared, op: Op) -> Result<(), String> {
     let rx = {
         let mut s = crate::studio::lock(st);
@@ -682,12 +758,21 @@ pub fn close(st: &Shared, asked: bool) {
     }
 }
 
+/// The rate imported audio is converted to: the device's, else 48 kHz.
+pub fn import_rate(st: &Shared) -> u32 {
+    crate::studio::lock(st)
+        .rig
+        .as_ref()
+        .map_or(DEFAULT_RATE, |r| r.status().sample_rate.round() as u32)
+}
+
 /// Import `source` as a clip at `beat` on audio track `track`, or on a
 /// new audio track named after the file; returns the clip's id. The
 /// decoding, rate conversion and peaks run on the calling thread with the
 /// studio unlocked.
 pub fn import(st: &Shared, source: &Path, track: Option<u32>, beat: f64) -> Result<u32, String> {
-    let (dir, rate) = {
+    let rate = import_rate(st);
+    let dir = {
         let s = crate::studio::lock(st);
         if let Some(id) = track {
             if !s
@@ -699,12 +784,7 @@ pub fn import(st: &Shared, source: &Path, track: Option<u32>, beat: f64) -> Resu
                 return Err(format!("track {id} is not an audio track"));
             }
         }
-        (
-            s.dir.clone(),
-            s.rig
-                .as_ref()
-                .map_or(DEFAULT_RATE, |r| r.status().sample_rate.round() as u32),
-        )
+        s.dir.clone()
     };
     let a = projects::import::import(&dir, source, rate)?;
     let mut s = crate::studio::lock(st);
@@ -740,6 +820,7 @@ pub fn import(st: &Shared, source: &Path, track: Option<u32>, beat: f64) -> Resu
         start: beat.max(0.0),
         offset: 0.0,
         length: a.media.seconds,
+        gain_db: 0.0,
         fade_in: 0.0,
         fade_out: 0.0,
         notes: Default::default(),
@@ -973,6 +1054,7 @@ mod tests {
             start: 2.0,
             offset: 0.0,
             length: 0.1,
+            gain_db: 0.0,
             fade_in: 0.0,
             fade_out: 0.0,
             notes: Default::default(),
@@ -1007,6 +1089,81 @@ mod tests {
             t.save_as(a).is_err(),
             "a folder with a project in it is refused"
         );
+    }
+
+    #[test]
+    fn a_collected_project_moves_with_its_audio_model_and_ir() {
+        use crate::models::replica::{self, Load};
+        let root = projects::scratch("studio-collect");
+        let catalog = Arc::new(vec![bitdepth_plugins::PluginInfo {
+            id: bitdepth_plugins::PluginId::Bundle("/P/BitdepthReplica.vst3".into()),
+            name: "BitdepthReplica".into(),
+            vendor: "Bitdepth Audio".into(),
+            format: bitdepth_plugins::Format::Vst3,
+            kind: bitdepth_plugins::Kind::Effect,
+        }]);
+        let (song, outside) = (root.join("Song"), root.join("Elsewhere"));
+        std::fs::create_dir_all(&song).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let audio = wav::Audio {
+            sample_rate: 48_000,
+            channels: vec![vec![0.1; 4800]],
+        };
+        wav::write(&song.join("Take 1.wav"), &audio).unwrap();
+        let (model, ir) = (outside.join("Amp.nam"), outside.join("Room.wav"));
+        std::fs::write(&model, b"model").unwrap();
+        wav::write(&ir, &audio).unwrap();
+
+        let mut s = studio(song.clone());
+        s.catalog = catalog.clone();
+        s.session.tracks[0].clips.push(Clip {
+            id: 1,
+            name: "Take 1".into(),
+            file: "Take 1.wav".into(),
+            start: 0.0,
+            offset: 0.0,
+            length: 0.1,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: Default::default(),
+            expression: Vec::new(),
+            transpose: 0,
+            detune: 0,
+            gain_db: 0.0,
+        });
+        let mut amp: crate::session::Insert = serde_json::from_value(serde_json::json!(
+            {"uid": 7, "plugin": "/P/BitdepthReplica.vst3", "name": "Replica"}
+        ))
+        .unwrap();
+        amp.state = replica::chunk(&Load {
+            model: Some(&model),
+            ir: Some(&ir),
+        })
+        .into();
+        s.session.tracks[0].inserts.push(amp);
+        s.session.next_clip = 2;
+        s.save();
+
+        let collected = root.join("Collected");
+        let report = s.collect_as(collected.clone()).unwrap();
+        assert!(report.missing.is_empty(), "{:?}", report.missing);
+        assert_eq!(report.copied.len(), 2);
+
+        // Another machine: the originals are gone and the folder sits elsewhere.
+        std::fs::remove_dir_all(&outside).unwrap();
+        std::fs::remove_dir_all(&song).unwrap();
+        let moved = root.join("Moved");
+        std::fs::rename(&collected, &moved).unwrap();
+
+        let mut t = studio(root.join("Other"));
+        t.catalog = catalog;
+        t.open_project(moved.clone()).unwrap();
+        assert!(t.media.contains_key("Take 1.wav"), "the clip's audio loads");
+        let paths = replica::paths(&t.session.tracks[0].inserts[0].state).unwrap();
+        assert_eq!(paths.model, Some(moved.join("Models/Amp.nam")));
+        assert_eq!(paths.ir, Some(moved.join("Models/Room.wav")));
+        assert_eq!(std::fs::read(paths.model.unwrap()).unwrap(), b"model");
+        assert!(paths.ir.unwrap().is_file());
     }
 
     #[test]

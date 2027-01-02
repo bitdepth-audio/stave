@@ -45,11 +45,34 @@ pub fn tools() -> Vec<Tool> {
         )
         .destructive(),
         Tool::new(
+            "import_dawproject",
+            "Import DAWproject",
+            "Create a new Bloom project from a .dawproject file (the open interchange format Bitwig Studio, Studio One and others save) and open it, replacing the open project (save it first if it matters). Tracks, groups, returns and sends, the mixer, audio and MIDI clips with fades, notes, tempo and meter, volume/pan/send automation and VST3/CLAP plugins with their state are mapped; audio is copied into the project. Everything that did not map exactly is returned as report and saved as Import report.txt in the project.",
+            object(&[("file", string("Absolute path of the .dawproject file.")), ("into", string("Absolute folder to create the new project in (default ~/Music/Bitdepth)."))], &["file"]),
+            import_dawproject,
+        )
+        .destructive(),
+        Tool::new(
+            "export_dawproject",
+            "Export DAWproject",
+            "Write the open project as a .dawproject file (the open interchange format Bitwig Studio, Studio One and others open), with its audio and plugin states inside. Tracks, groups, returns and sends, the mixer, audio and MIDI clips with fades, notes with their expression, tempo and meter, volume/pan/send automation and VST3/CLAP/AU plugins are written; everything that could not be is returned as report.",
+            object(&[("file", string("Absolute path for the .dawproject file (default: Exports/<project>.dawproject)."))], &[]),
+            export_dawproject,
+        ),
+        Tool::new(
             "open_project",
             "Open project",
             "Open an existing Bloom project folder (one holding session.json), replacing the open project (unsaved changes are discarded).",
             object(&[("dir", string("Absolute path of the project folder."))], &["dir"]),
             open_project,
+        )
+        .destructive(),
+        Tool::new(
+            "import_ableton_set",
+            "Import Ableton Live set",
+            "Create a new Bloom project from an Ableton Live 10, 11, or 12 .als set. Arrangement tracks, groups, audio and MIDI clips, notes, tempo and meter are mapped where possible. Audio files are copied into the new project. Unsupported devices, automation and other unmapped items are listed in Import report.txt and returned. The current open project may be replaced; save it first if its unsaved changes matter.",
+            object(&[("file", string("Absolute path to the .als file.")), ("into", string("Optional absolute folder under which to create the new Bloom project; defaults to ~/Music/Bitdepth."))], &["file"]),
+            import_ableton_set,
         )
         .destructive(),
         Tool::new(
@@ -157,6 +180,31 @@ fn new_project(b: &mut Bloom, a: &Value) -> Result<Value, String> {
 fn open_project(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let dir = absolute(&need_text(a, "dir")?)?;
     Ok(opened(&b.post("/api/project/open", &[("dir", dir)])?))
+}
+
+fn import_ableton_set(b: &mut Bloom, a: &Value) -> Result<Value, String> {
+    let file = absolute(&need_text(a, "file")?)?;
+    let mut query = vec![("file", file)];
+    if let Some(into) = text(a, "into")? {
+        query.push(("into", absolute(&into)?));
+    }
+    b.post("/api/project/import-als", &query)
+}
+
+fn import_dawproject(b: &mut Bloom, a: &Value) -> Result<Value, String> {
+    let mut q = vec![("file", absolute(&need_text(a, "file")?)?)];
+    if let Some(into) = text(a, "into")? {
+        q.push(("into", absolute(&into)?));
+    }
+    b.post("/api/project/import-dawproject", &q)
+}
+
+fn export_dawproject(b: &mut Bloom, a: &Value) -> Result<Value, String> {
+    let mut q = Vec::new();
+    if let Some(file) = text(a, "file")? {
+        q.push(("file", absolute(&file)?));
+    }
+    b.post("/api/project/export-dawproject", &q)
 }
 
 fn save_project(b: &mut Bloom, a: &Value) -> Result<Value, String> {

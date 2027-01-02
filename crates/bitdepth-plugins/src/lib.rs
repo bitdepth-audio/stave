@@ -22,7 +22,9 @@ mod insert;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
-pub use catalog::{scan, user_folder, user_plugins, ClassId, Format, Kind, PluginId, PluginInfo};
+pub use catalog::{
+    scan, user_folder, user_plugins, vst3_class, ClassId, Format, Kind, PluginId, PluginInfo,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use insert::{Insert, InsertControl, InsertProcessor, MAX_CHANNELS};
 #[cfg(not(target_arch = "wasm32"))]

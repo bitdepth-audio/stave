@@ -1,13 +1,16 @@
 //! `ClapPort` — a CLAP plugin's main-thread half: the plugin instance
 //! itself (clack keeps it off other threads), its `params` values and
-//! text, its `state`, its `latency`, and the requests it made through
+//! text, its `state`, its `latency`, its `preset-load`, and the requests it made through
 //! the host (`request_callback`, `request_restart`, `params.rescan`).
 
+use std::ffi::CStr;
 use std::mem::MaybeUninit;
 use std::sync::Arc;
 
 use clack_extensions::latency::PluginLatency;
 use clack_extensions::params::PluginParams;
+use clack_extensions::preset_discovery::preset_data::Location;
+use clack_extensions::preset_discovery::PluginPresetLoad;
 use clack_extensions::state::PluginState;
 use clack_host::prelude::*;
 
@@ -22,6 +25,7 @@ pub struct ClapPort {
     pub(super) params_ext: Option<PluginParams>,
     pub(super) latency_ext: Option<PluginLatency>,
     pub(super) state_ext: Option<PluginState>,
+    pub(super) preset_load_ext: Option<PluginPresetLoad>,
     pub(super) reported: Arc<Reported>,
 }
 
@@ -35,6 +39,25 @@ impl ClapPort {
     pub(super) fn query_latency(&mut self) -> u32 {
         self.latency_ext
             .map_or(0, |ext| ext.get(&mut self.instance.plugin_handle()))
+    }
+
+    /// `preset-load.from_location` for a preset file: `None` when the
+    /// plugin has no `preset-load`; otherwise the load, or the reason the
+    /// plugin gave (`on_error`) for refusing it.
+    pub(super) fn load_preset_file(&mut self, path: &CStr) -> Option<Result<(), String>> {
+        let ext = self.preset_load_ext?;
+        self.instance.access_handler_mut(|h| h.preset_error = None);
+        let loaded = ext.load_from_location(
+            &mut self.instance.plugin_handle(),
+            Location::File { path },
+            None,
+        );
+        let reason = self.instance.access_handler_mut(|h| h.preset_error.take());
+        Some(match (loaded, reason) {
+            (Ok(()), _) => Ok(()),
+            (Err(_), Some(reason)) => Err(reason),
+            (Err(e), None) => Err(e.to_string()),
+        })
     }
 
     fn id(&self, index: u32) -> Option<ClapId> {

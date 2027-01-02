@@ -1,0 +1,12 @@
+$ /src/stave/target/release/stave compat case /src/stave/target/host-pass/bundles/lucid.clap --out /src/stave/target/host-pass/cells/reaper/clap/lucid/attempt-1/case.json
+wrote /src/stave/target/host-pass/cells/reaper/clap/lucid/attempt-1/case.json: Lucid (2 in / 2 out, latency 0), 4 s + 0.45 s tail, automating recover
+wrote /src/stave/target/host-pass/cells/reaper/clap/lucid/attempt-1/case.json (case)
+$ /src/stave/target/release/stave compat reference /src/stave/target/host-pass/bundles/lucid.clap --case /src/stave/target/host-pass/cells/reaper/clap/lucid/attempt-1/case.json --out /src/stave/target/host-pass/cells/reaper/clap/lucid/attempt-1/reference.wav --stimulus /src/stave/target/host-pass/cells/reaper/clap/lucid/attempt-1/stimulus.wav
+wrote /src/stave/target/host-pass/cells/reaper/clap/lucid/attempt-1/reference.wav (2 ch, 213600 frames at 48000 Hz)
+[compat.reference] playing the case through Lucid
+wrote /src/stave/target/host-pass/cells/reaper/clap/lucid/attempt-1/reference.wav (reference)
+wrote /src/stave/target/host-pass/cells/reaper/clap/lucid/attempt-1/stimulus.wav (stimulus)
+$ xvfb-run -a -s -screen 0 1280x1024x24 /src/stave/target/ci-tools/reaper-7.86/bin/reaper -nosplash -new -cfgfile /src/stave/target/host-pass/cells/reaper/clap/lucid/attempt-1/reaper/reaper.ini /src/stave/scripts/host-pass/reaper.lua
+# reaper took 2.6 s
+$ /src/stave/target/release/stave compat compare /src/stave/target/host-pass/cells/reaper/clap/lucid/attempt-1/reference.wav /src/stave/target/host-pass/cells/reaper/clap/lucid/attempt-1/bounce.wav --case /src/stave/target/host-pass/cells/reaper/clap/lucid/attempt-1/case.json --out /src/stave/target/host-pass/cells/reaper/clap/lucid/attempt-1/diff.json --residual /src/stave/target/host-pass/cells/reaper/clap/lucid/attempt-1/residual.wav --quiet
+pass: offset 0 (latency 0), residual peak -126.7 dBFS, rms -152.8 dBFS, 131.6 dB under the reference

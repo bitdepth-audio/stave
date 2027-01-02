@@ -7,15 +7,14 @@
 #
 #   ctrl queue add bitdepth-audio/image <full stave commit on main>
 #
-# build runs on the one instance with the PC's BuildKit socket, which ctrl's
-# stave-ci push connection names: ctrl lends it a login that can write
+# build runs on stave-image-1, which mounts the BuildKit socket every
+# container machine lends (pc, ctrl-node-1/2, box), so it places on any of
+# them. ctrl's stave-ci push connection lends it a login that can write
 # cmd-ctrl/image/stave-ci alone, and only at a commit on main.
 instances:
   stave-image-1:
     kind: container
     image: {image: "ctrl:image/session", channel: stable}
-    # pinned: the BuildKit socket it mounts is the PC's
-    placement: {machine: "ctrl:machine/pc"}
     resources:
       requests: {cpuMillis: 500, memoryBytes: 1073741824, diskBytes: 10737418240}
       limits: {cpuMillis: 2000, memoryBytes: 2147483648, diskBytes: 10737418240, processes: 4000}

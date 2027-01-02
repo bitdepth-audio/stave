@@ -327,6 +327,7 @@ impl Build<'_> {
                     len: at(c.length),
                     fade_in: at(c.fade_in),
                     fade_out: at(c.fade_out),
+                    gain: crate::session::gain(c.gain_db),
                 })
             })
             .collect()

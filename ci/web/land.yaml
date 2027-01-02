@@ -20,7 +20,6 @@ instances:
     # Chromium and the pinned Playwright client are baked into the gate image;
     # landing never downloads a browser.
     image: {image: "ctrl:image/stave-ci", channel: stable}
-    placement: {machine: "ctrl:machine/pc"}
     resources:
       requests: {cpuMillis: 1000, memoryBytes: 1073741824, diskBytes: 8589934592}
       limits: {cpuMillis: 1000, memoryBytes: 2147483648, diskBytes: 8589934592, processes: 1000}
@@ -61,7 +60,11 @@ steps:
   verify:
     instance: web-gate-1
     needs: [checkout]
-    run: {program: {program: command, argv: [sh, -eu, -c, "python3 _build/verify_site.py && cd holiday && node --test && if [ -f perf-budget.json ]; then node perf.mjs --deterministic; fi"]}, workdir: /src/web}
+    run:
+      program: {program: command, argv: [sh, -eu, -c, "python3 _build/verify_site.py && cd holiday && node --test && if [ -f perf-budget.json ]; then node perf.mjs --deterministic; fi"]}
+      workdir: /src/web
+      # A run gets its step's env, not the image's ENV: the baked browsers.
+      env: {PLAYWRIGHT_BROWSERS_PATH: /opt/stave-ci/playwright/browsers}
   land:
     instance: web-gate-1
     needs: [checkout, verify]

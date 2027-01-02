@@ -99,15 +99,18 @@ class Checkout(unittest.TestCase):
         git(other, 'push', '-q', 'origin', 'main')
         return git(other, 'rev-parse', 'HEAD')
 
-    def run_checkout(self, gate):
+    def run_checkout(self, gate, candidates=()):
         """The source checkout ctrl makes: remote heads fetched, detached at the entry."""
         checkout = self.tmp / f'checkout-{gate}'
+        shutil.rmtree(checkout, ignore_errors=True)
         git(self.tmp, 'clone', '-q', str(self.origin), str(checkout))
-        git(checkout, 'checkout', '-q', '--detach', self.entry)
+        git(checkout, 'checkout', '-q', '--detach', candidates[0] if candidates else self.entry)
         output = self.tmp / f'output-{gate}'
         output.write_text('')
         env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
-        env.update(CTRL_OUTPUT=str(output), GIT_CONFIG_NOSYSTEM='1')
+        env.update(CTRL_OUTPUT=str(output), GIT_CONFIG_NOSYSTEM='1',
+                   CTRL_LANDING_CONFLICT_EXIT='42',
+                   CTRL_LANDING_CANDIDATES=' '.join(candidates))
         r = subprocess.run(['sh', '-eu', '-c', checkout_script(GATES[gate])],
                            cwd=checkout, env=env, capture_output=True, text=True)
         outputs = dict(l.split('=', 1) for l in output.read_text().splitlines())
@@ -148,6 +151,81 @@ class Checkout(unittest.TestCase):
                 self.assertIn('conflicts with main', r.stderr)
 
 
+class Batch(Checkout):
+    """stave's gate takes a batch of entries (m-498ea012), as ctrl's own does."""
+
+    def entry_branch(self, name, path, content):
+        """Another work run's entry, off the same main."""
+        repo = self.tmp / name
+        git(self.tmp, 'clone', '-q', str(self.origin), str(repo))
+        self.commit(repo, name, path, content)
+        git(repo, 'push', '-q', 'origin', f'HEAD:refs/heads/work/{name}')
+        return git(repo, 'rev-parse', 'HEAD')
+
+    def test_every_candidate_is_merged_onto_main_in_order(self):
+        second = self.entry_branch('m-2', 'second.txt', 'second\n')
+        main = self.advance_main()
+        r, checkout, outputs = self.run_checkout('stave', [self.entry, second])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(outputs['batch-results'], 'merged merged')
+        head = outputs['commit']
+        self.assertEqual(git(checkout, 'rev-parse', f'{head}^2'), second)
+        first = git(checkout, 'rev-parse', f'{head}^1')
+        self.assertEqual(git(checkout, 'rev-parse', f'{first}^1'), main)
+        self.assertEqual(git(checkout, 'rev-parse', f'{first}^2'), self.entry)
+        for f in ('entry.txt', 'second.txt', 'other.txt'):
+            self.assertTrue((checkout / f).exists(), f)
+
+    def test_a_conflicting_candidate_is_left_out_and_the_rest_land(self):
+        clash = self.entry_branch('m-2', 'shared.txt', 'clash\n')
+        self.advance_main('shared.txt', 'main\n')
+        r, checkout, outputs = self.run_checkout('stave', [clash, self.entry])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(outputs['batch-results'], 'conflict merged')
+        self.assertIn(f'Candidate {clash} conflicts with main', r.stderr)
+        self.assertIn('shared.txt: 1 hunks', r.stderr)
+        self.assertEqual(git(checkout, 'rev-parse', f"{outputs['commit']}^2"), self.entry)
+        self.assertEqual((checkout / 'shared.txt').read_text(), 'main\n')
+
+    def test_a_batch_that_merges_nothing_names_no_commit_so_land_is_skipped(self):
+        clash = self.entry_branch('m-2', 'shared.txt', 'clash\n')
+        clash2 = self.entry_branch('m-3', 'shared.txt', 'clash too\n')
+        self.advance_main('shared.txt', 'main\n')
+        r, _, outputs = self.run_checkout('stave', [clash, clash2])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(outputs['batch-results'], 'conflict conflict')
+        self.assertNotIn('commit', outputs)
+        self.assertIn('skipIfOutputMissing: true', steps(GATES['stave'])['land'])
+
+    def test_a_lone_conflicting_entry_exits_with_ctrls_conflict_code(self):
+        clash = self.entry_branch('m-2', 'shared.txt', 'clash\n')
+        self.advance_main('shared.txt', 'main\n')
+        for candidates in ([clash], []):
+            with self.subTest(candidates=candidates):
+                if not candidates:
+                    self.entry = clash
+                r, _, outputs = self.run_checkout('stave', candidates)
+                self.assertEqual(r.returncode, 42, r.stdout + r.stderr)
+                self.assertNotIn('commit', outputs)
+
+    def test_an_unfetched_candidate_and_those_after_it_are_deferred(self):
+        second = self.entry_branch('m-2', 'second.txt', 'second\n')
+        missing = 'f' * 40
+        r, _, outputs = self.run_checkout('stave', [self.entry, missing, second])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(outputs['batch-results'], 'merged deferred deferred')
+
+    def test_the_gate_declares_ctrls_batch_variables(self):
+        checkout = steps(GATES['stave'])['checkout']
+        self.assertIn('CTRL_LANDING_CANDIDATES: ""', checkout)
+        self.assertIn('CTRL_LANDING_CONFLICT_EXIT: "42"', checkout)
+
+    # The single-entry tests run on every gate already.
+    test_an_entry_on_main_lands_as_itself = None
+    test_a_base_moved_entry_is_replayed_onto_the_new_main = None
+    test_a_conflict_fails_checkout_and_names_no_commit = None
+
+
 class Gates(unittest.TestCase):
     def test_land_pushes_what_checkout_made(self):
         for gate, path in GATES.items():
@@ -166,6 +244,14 @@ class Gates(unittest.TestCase):
         verify = steps(GATES['web'])['verify']
         self.assertIn('_build/verify_site.py', verify)
         self.assertIn('cd holiday && node --test', verify)
+
+    def test_land_web_finds_the_baked_chromium(self):
+        # A run gets the step's env, not the image's ENV: without this the
+        # perf budget looked in ~/.cache/ms-playwright (land-web-47cb9290).
+        baked = re.search(r'^ENV PLAYWRIGHT_BROWSERS_PATH=(\S+)$',
+                          (ROOT / 'ci/image/Dockerfile').read_text(), re.M).group(1)
+        self.assertIn(f'env: {{PLAYWRIGHT_BROWSERS_PATH: {baked}}}',
+                      steps(GATES['web'])['verify'])
 
 
 class WorkBranches(unittest.TestCase):

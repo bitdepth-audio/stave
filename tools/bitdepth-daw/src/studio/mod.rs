@@ -74,7 +74,8 @@ pub use midi_devices::{midi_mpe, set_midi_device, set_midi_input, set_midi_sourc
 use notice::{Domain, Level};
 pub use plugin_view::{plugin_view, set_plugin_param, PluginView};
 pub use project::{
-    close, collect_as, import, library, request, set_library, set_preview_level, CollectReport, Op,
+    close, collect_as, export_dawproject, export_dawproject_to, import, import_dawproject,
+    import_rate, library, request, set_library, set_preview_level, CollectReport, Op,
 };
 pub use routing::{
     restore_stereo_output, set_hardware_input, set_plugin_input, setup_drum_outputs,
@@ -1307,6 +1308,11 @@ pub fn set_catalog(st: &Shared, catalog: Vec<bitdepth_plugins::PluginInfo>) {
     let mut s = lock(st);
     s.catalog = Arc::new(catalog);
     s.notify();
+}
+
+/// Installed catalog snapshot for importers that need to resolve saved plugin ids.
+pub fn catalog(st: &Shared) -> Vec<bitdepth_plugins::PluginInfo> {
+    lock(st).catalog.as_ref().clone()
 }
 
 pub fn set_input(st: &Shared, name: Option<String>) -> Result<(), String> {

@@ -251,6 +251,7 @@ impl Studio {
                 start: take.start,
                 offset: 0.0,
                 length: beats,
+                gain_db: 0.0,
                 fade_in: 0.0,
                 fade_out: 0.0,
                 notes: super::midi::tidy(take.notes.remove(&track).unwrap_or_default()).into(),

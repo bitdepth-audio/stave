@@ -290,6 +290,182 @@ pub struct ClapOutputEvents {
 // ===========================================================================
 
 pub const CLAP_PLUGIN_FACTORY_ID: &core::ffi::CStr = c"clap.plugin-factory";
+pub const CLAP_PRESET_DISCOVERY_FACTORY_ID: &core::ffi::CStr = c"clap.preset-discovery-factory/2";
+/// The id hosts from before CLAP 1.2 ask for.
+pub const CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT: &core::ffi::CStr =
+    c"clap.preset-discovery-factory/draft-2";
+pub const CLAP_EXT_PRESET_LOAD: &core::ffi::CStr = c"clap.preset-load/2";
+pub const CLAP_EXT_PRESET_LOAD_COMPAT: &core::ffi::CStr = c"clap.preset-load.draft/2";
+pub const CLAP_PRESET_DISCOVERY_LOCATION_FILE: u32 = 0;
+/// Presets inside the plugin binary; the location is null.
+pub const CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN: u32 = 1;
+pub const CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT: u32 = 1 << 0;
+pub const CLAP_PRESET_DISCOVERY_IS_USER_CONTENT: u32 = 1 << 1;
+
+/// A plugin in any format (`abi` "clap", "vst3", ...) a preset is for.
+#[repr(C)]
+pub struct ClapUniversalPluginId {
+    pub abi: *const c_char,
+    pub id: *const c_char,
+}
+
+#[repr(C)]
+pub struct ClapPluginPresetLoad {
+    pub from_location: Option<
+        unsafe extern "C" fn(
+            plugin: *const ClapPlugin,
+            location_kind: u32,
+            location: *const c_char,
+            load_key: *const c_char,
+        ) -> bool,
+    >,
+}
+
+#[repr(C)]
+pub struct ClapHostPresetLoad {
+    pub on_error: Option<
+        unsafe extern "C" fn(
+            *const ClapHost,
+            u32,
+            *const c_char,
+            *const c_char,
+            i32,
+            *const c_char,
+        ),
+    >,
+    pub loaded: Option<unsafe extern "C" fn(*const ClapHost, u32, *const c_char, *const c_char)>,
+}
+
+#[repr(C)]
+pub struct ClapPresetDiscoveryMetadataReceiver {
+    pub receiver_data: *mut c_void,
+    pub on_error: Option<
+        unsafe extern "C" fn(*const ClapPresetDiscoveryMetadataReceiver, i32, *const c_char),
+    >,
+    pub begin_preset: Option<
+        unsafe extern "C" fn(
+            *const ClapPresetDiscoveryMetadataReceiver,
+            *const c_char,
+            *const c_char,
+        ) -> bool,
+    >,
+    pub add_plugin_id: Option<
+        unsafe extern "C" fn(
+            *const ClapPresetDiscoveryMetadataReceiver,
+            *const ClapUniversalPluginId,
+        ),
+    >,
+    pub set_soundpack_id:
+        Option<unsafe extern "C" fn(*const ClapPresetDiscoveryMetadataReceiver, *const c_char)>,
+    pub set_flags: Option<unsafe extern "C" fn(*const ClapPresetDiscoveryMetadataReceiver, u32)>,
+    pub add_creator:
+        Option<unsafe extern "C" fn(*const ClapPresetDiscoveryMetadataReceiver, *const c_char)>,
+    pub set_description:
+        Option<unsafe extern "C" fn(*const ClapPresetDiscoveryMetadataReceiver, *const c_char)>,
+    pub set_timestamps:
+        Option<unsafe extern "C" fn(*const ClapPresetDiscoveryMetadataReceiver, i64, i64)>,
+    pub add_feature:
+        Option<unsafe extern "C" fn(*const ClapPresetDiscoveryMetadataReceiver, *const c_char)>,
+    pub add_extra_info: Option<
+        unsafe extern "C" fn(
+            *const ClapPresetDiscoveryMetadataReceiver,
+            *const c_char,
+            *const c_char,
+        ),
+    >,
+}
+
+#[repr(C)]
+pub struct ClapPresetDiscoveryLocation {
+    pub flags: u32,
+    pub name: *const c_char,
+    pub kind: u32,
+    pub location: *const c_char,
+}
+
+#[repr(C)]
+pub struct ClapPresetDiscoveryFiletype {
+    pub name: *const c_char,
+    pub description: *const c_char,
+    pub file_extension: *const c_char,
+}
+
+#[repr(C)]
+pub struct ClapPresetDiscoveryIndexer {
+    pub clap_version: ClapVersion,
+    pub name: *const c_char,
+    pub vendor: *const c_char,
+    pub url: *const c_char,
+    pub version: *const c_char,
+    pub indexer_data: *mut c_void,
+    pub declare_filetype: Option<
+        unsafe extern "C" fn(
+            *const ClapPresetDiscoveryIndexer,
+            *const ClapPresetDiscoveryFiletype,
+        ) -> bool,
+    >,
+    pub declare_location: Option<
+        unsafe extern "C" fn(
+            *const ClapPresetDiscoveryIndexer,
+            *const ClapPresetDiscoveryLocation,
+        ) -> bool,
+    >,
+    pub declare_soundpack:
+        Option<unsafe extern "C" fn(*const ClapPresetDiscoveryIndexer, *const c_void) -> bool>,
+    pub get_extension: Option<
+        unsafe extern "C" fn(*const ClapPresetDiscoveryIndexer, *const c_char) -> *const c_void,
+    >,
+}
+
+#[repr(C)]
+pub struct ClapPresetDiscoveryProviderDescriptor {
+    pub clap_version: ClapVersion,
+    pub id: *const c_char,
+    pub name: *const c_char,
+    pub vendor: *const c_char,
+}
+
+#[repr(C)]
+pub struct ClapPresetDiscoveryProvider {
+    pub desc: *const ClapPresetDiscoveryProviderDescriptor,
+    pub provider_data: *mut c_void,
+    pub init: Option<unsafe extern "C" fn(*const ClapPresetDiscoveryProvider) -> bool>,
+    pub destroy: Option<unsafe extern "C" fn(*const ClapPresetDiscoveryProvider)>,
+    pub get_metadata: Option<
+        unsafe extern "C" fn(
+            *const ClapPresetDiscoveryProvider,
+            u32,
+            *const c_char,
+            *const ClapPresetDiscoveryMetadataReceiver,
+        ) -> bool,
+    >,
+    pub get_extension: Option<
+        unsafe extern "C" fn(*const ClapPresetDiscoveryProvider, *const c_char) -> *const c_void,
+    >,
+}
+
+#[repr(C)]
+pub struct ClapPresetDiscoveryFactory {
+    pub count: Option<unsafe extern "C" fn(*const ClapPresetDiscoveryFactory) -> u32>,
+    pub get_descriptor: Option<
+        unsafe extern "C" fn(
+            *const ClapPresetDiscoveryFactory,
+            u32,
+        ) -> *const ClapPresetDiscoveryProviderDescriptor,
+    >,
+    pub create: Option<
+        unsafe extern "C" fn(
+            *const ClapPresetDiscoveryFactory,
+            *const ClapPresetDiscoveryIndexer,
+            *const c_char,
+        ) -> *const ClapPresetDiscoveryProvider,
+    >,
+}
+
+// SAFETY: the provider descriptors and vtables are promoted read-only values.
+unsafe impl Sync for ClapPresetDiscoveryProviderDescriptor {}
+// SAFETY: the factory vtable contains only immutable static callbacks.
+unsafe impl Sync for ClapPresetDiscoveryFactory {}
 
 #[repr(C)]
 pub struct ClapPluginFactory {
@@ -792,5 +968,15 @@ const _: () = {
         ClapHostTimerSupport => 16, 8;
         ClapPluginPosixFdSupport => 8, 8;
         ClapHostPosixFdSupport => 24, 8;
+        ClapUniversalPluginId => 16, 8;
+        ClapPluginPresetLoad => 8, 8;
+        ClapHostPresetLoad => 16, 8;
+        ClapPresetDiscoveryLocation => 32, 8;
+        ClapPresetDiscoveryFiletype => 24, 8;
+        ClapPresetDiscoveryMetadataReceiver => 88, 8;
+        ClapPresetDiscoveryIndexer => 88, 8;
+        ClapPresetDiscoveryProviderDescriptor => 40, 8;
+        ClapPresetDiscoveryProvider => 48, 8;
+        ClapPresetDiscoveryFactory => 24, 8;
     }
 };

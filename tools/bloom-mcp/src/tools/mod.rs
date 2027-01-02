@@ -179,10 +179,13 @@ mod tests {
             "freeze_track",
             "group_tracks",
             "ungroup_tracks",
+            "import_dawproject",
+            "export_dawproject",
             "undo",
             "redo",
             "get_state",
             "describe_arrangement",
+            "import_ableton_set",
             "run_script",
             "script_api",
         ] {
