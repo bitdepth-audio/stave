@@ -22,12 +22,12 @@ pub unsafe extern "C" fn entry_get_factory<P: ClapExport>(
     ffi_entry::<P, _>(ptr::null, || {
         if requested
             .as_ref()
-            .is_ok_and(|id| **id == sys::CLAP_PLUGIN_FACTORY_ID)
+            .is_ok_and(|id| *id == sys::CLAP_PLUGIN_FACTORY_ID)
         {
             factory::<P>() as *const sys::ClapPluginFactory as *const c_void
         } else if requested.as_ref().is_ok_and(|id| {
-            **id == sys::CLAP_PRESET_DISCOVERY_FACTORY_ID
-                || **id == sys::CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT
+            *id == sys::CLAP_PRESET_DISCOVERY_FACTORY_ID
+                || *id == sys::CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT
         }) {
             preset_discovery_factory::<P>() as *const sys::ClapPresetDiscoveryFactory
                 as *const c_void
