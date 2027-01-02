@@ -36,6 +36,17 @@ mod vst3;
 pub use id::{ClassId, PluginId};
 pub use info::{Format, Kind, PluginInfo};
 
+/// The VST3 class id a plugin id opens, where it can be known without
+/// loading the module: a later class names its own, a bundle's is the
+/// first audio-module class its `moduleinfo.json` lists.
+pub fn vst3_class(id: &PluginId) -> Option<ClassId> {
+    match id {
+        PluginId::Vst3Class(_, class) => Some(*class),
+        PluginId::Bundle(bundle) => moduleinfo::read_all(bundle).first()?.class,
+        PluginId::AudioUnit(_) => None,
+    }
+}
+
 /// Every installed plugin: VST3 and CLAP plugins in the user's and the
 /// system's folders for each format (`roots.rs`), and every registered
 /// effect or instrument Audio Unit. Bitdepth plugins come first, then the

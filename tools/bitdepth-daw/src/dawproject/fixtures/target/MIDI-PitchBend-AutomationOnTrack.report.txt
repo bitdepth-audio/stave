@@ -1,0 +1,3 @@
+Items to review after import
+
+- Automation of pitchBend on track ‘Notes’ was not imported: Bloom keeps controller moves in MIDI clips.

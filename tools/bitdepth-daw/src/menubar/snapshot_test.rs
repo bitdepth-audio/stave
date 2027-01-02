@@ -101,6 +101,8 @@ File [Plain]
   Import Audio… = ImportAudio
   Export Mixdown / Stems… [shift+cmd+r] = Export
   Export MIDI… = ExportMidi
+  Import DAWproject… = ImportDawproject
+  Export DAWproject… = ExportDawproject
   ---
   Reveal Project in Finder = RevealProject
   Open Backup Folder = RevealBackups

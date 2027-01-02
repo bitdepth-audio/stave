@@ -448,7 +448,11 @@ fn premul88(c: Color) -> [u32; 4] {
 #[inline]
 fn over_fixed(dst: &mut [u8], src: [u32; 4], cov: u32) {
     let (s, k) = scaled(src, cov);
-    blend(dst, s, k);
+    if dst[3] == 255 {
+        blend_opaque(dst, s, k);
+    } else {
+        blend(dst, s, k);
+    }
 }
 
 /// `src` (8.8) at coverage `cov` as 16.16 components, and the share of
@@ -463,6 +467,15 @@ fn scaled(src: [u32; 4], cov: u32) -> ([u32; 4], u32) {
 #[inline]
 fn blend(dst: &mut [u8], s: [u32; 4], k: u32) {
     for (d, s) in dst.iter_mut().zip(s) {
+        *d = ((s + u32::from(*d) * k + 32_768) >> 16).min(255) as u8;
+    }
+}
+
+/// Source-over onto an already opaque destination. Its alpha remains
+/// opaque, so only the three colour channels need to be composited.
+#[inline]
+fn blend_opaque(dst: &mut [u8], s: [u32; 4], k: u32) {
+    for (d, s) in dst[..3].iter_mut().zip(s) {
         *d = ((s + u32::from(*d) * k + 32_768) >> 16).min(255) as u8;
     }
 }
@@ -862,6 +875,21 @@ mod tests {
         let mut c = Canvas::new(4, 4);
         render(&sc, 1.0, &mut c, &mut NoText);
         assert_eq!(&c.px[0..4], &[128, 0, 128, 255]);
+    }
+
+    #[test]
+    fn opaque_destination_fast_path_matches_generic_source_over() {
+        for alpha in [1.0 / 255.0, 64.0 / 255.0, 128.0 / 255.0, 254.0 / 255.0, 1.0] {
+            let src = premul88(Color::rgba(0.83, 0.21, 0.67, alpha));
+            for cov in [1, 16_384, 32_768, 65_280, 65_536] {
+                let mut expected = [17, 91, 203, 255];
+                let mut actual = expected;
+                let (s, k) = scaled(src, cov);
+                blend(&mut expected, s, k);
+                over_fixed(&mut actual, src, cov);
+                assert_eq!(actual, expected, "alpha {alpha}, coverage {cov}");
+            }
+        }
     }
 
     #[test]

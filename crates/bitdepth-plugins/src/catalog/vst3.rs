@@ -119,4 +119,28 @@ mod tests {
         );
         assert!(listed(&[&class("", A)]).is_empty());
     }
+
+    /// A bundle's own class id is its first audio module class's, read
+    /// from `moduleinfo.json` without loading it; a later class names its own.
+    #[test]
+    fn the_class_id_of_a_plugin_id_is_known_without_loading_it() {
+        let bundle = std::env::temp_dir()
+            .join(format!("vst3-class-{}", std::process::id()))
+            .join("Two.vst3");
+        let resources = bundle.join("Contents/Resources");
+        std::fs::create_dir_all(&resources).unwrap();
+        let json = format!(
+            r#"{{ "Classes": [ {{ "Category": "Component Controller Class", "Name": "Ctl", "CID": "{B}" }}, {} ] }}"#,
+            class("A", A)
+        );
+        std::fs::write(resources.join("moduleinfo.json"), json).unwrap();
+        let class_of = |id: PluginId| super::super::vst3_class(&id).map(|c| c.to_string());
+        assert_eq!(class_of(PluginId::Bundle(bundle.clone())), Some(A.into()));
+        assert_eq!(
+            class_of(PluginId::Vst3Class(bundle.clone(), B.parse().unwrap())),
+            Some(B.into())
+        );
+        assert_eq!(class_of(PluginId::Bundle("/nowhere/X.vst3".into())), None);
+        std::fs::remove_dir_all(bundle.parent().unwrap()).unwrap();
+    }
 }

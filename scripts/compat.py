@@ -6,6 +6,7 @@ that bitdepth.audio's /compatibility page reads.
 
     scripts/compat.py merge [--root compat]   # regenerate matrix.json
     scripts/compat.py check [--root compat]   # what check-compat.sh gates
+    scripts/compat.py summary [--root compat] # the tallies and what failed, to read
 
 A result is data a run produced, never typed: it names the ctrl run that
 recorded it, a pass holds every step passed, and matrix.json must be
@@ -222,11 +223,36 @@ def check(root):
     return problems
 
 
+def summary(results):
+    """Lines a person reads: each host x OS x format's tally, then every
+    cell that did not pass and why."""
+    tally = {}
+    for r in results:
+        key = f'{r["host"]} {r["os"]} {r["format"]}'
+        tally.setdefault(key, {}).setdefault(r['result'], 0)
+        tally[key][r['result']] += 1
+    lines = [f'{key}: ' + ', '.join(f'{n} {k}' for k, n in sorted(t.items()))
+             for key, t in sorted(tally.items())]
+    for r in sorted(results, key=lambda r: (r['host'], r['os'], r['format'], r['plugin'])):
+        if r['result'] == 'fail':
+            s = next(s for s in r['steps'] if s['result'] == 'fail')
+            lines.append(f'- {r["plugin"]} ({r["host"]} {r["os"]} {r["format"]}) fails '
+                         f'{s["step"]}: {s["message"]}')
+        elif r['result'] == 'untested':
+            lines.append(f'- {r["plugin"]} ({r["host"]} {r["os"]} {r["format"]}) '
+                         f'untested: {r["reason"]}')
+    return lines
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    p.add_argument('command', choices=('merge', 'check'))
+    p.add_argument('command', choices=('merge', 'check', 'summary'))
     p.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[1] / 'compat')
     a = p.parse_args(argv)
+    if a.command == 'summary':
+        results, problems = load(a.root)
+        print('\n'.join(summary(results) or ['no results']))
+        return 1 if problems else 0
     problems = merge(a.root) if a.command == 'merge' else check(a.root)
     for line in problems:
         print(f'compat: {line}', file=sys.stderr)

@@ -63,11 +63,40 @@ Hosts: `reaper`, `bloom`, `live`, `logic`, `bitwig`, `fl-studio`. OSes:
 
 `stave compat case PLUGIN --out case.json` generates it from the
 plugin's metadata: 48 kHz, 512-frame blocks, a 4 s log sweep plus pink
-noise (an effect) or a fixed note schedule (an instrument), then
-silence for the tail; one param ramped from its default halfway to its
-farther end, held per block, each point with its value and normalized
-position. `stave compat reference` plays it through stave-host;
-`stave compat compare REFERENCE BOUNCE --case case.json` nulls a host's
-bounce against it. The budget is a residual peak of −90 dBFS, or, for
-a plugin that declares non-determinism, a residual RMS 60 dB under the
-reference's (`--budget relative:-60`).
+noise (an effect) or a fixed note schedule at MIDI velocities, k/127, as
+a DAW sends them (an instrument), then silence for the tail; one param
+ramped from its default halfway to its farther end, held per block, each
+point with its value and normalized position (a host's CLAP envelope
+holds the value, its VST3 envelope the normalized position). `stave
+compat reference` plays it through stave-host; `stave compat compare
+REFERENCE BOUNCE --case case.json` nulls a host's bounce against it, and
+fails a reference or bounce holding NaN. The budget is a residual peak
+of −90 dBFS, or, for a plugin that declares non-determinism, a residual
+RMS 60 dB under the reference's (`--budget relative:-60`).
+
+## Running the pass
+
+`ci/host-pass.yaml` is the pipeline (`ctrl pipeline ci/host-pass.yaml
+--rev <stave commit> --follow`). Its Linux leg builds every stave-plugins
+plugin at its pinned framework, stages each as `SLUG.clap` and
+`SLUG.vst3`, and runs `scripts/host-pass.py` (scripts/host-pass/linux.sh);
+scripts/host-pass/commit.sh commits compat/ on a `compat/…` branch of
+main, which lands through the gate. Today the leg plays REAPER (pinned in
+ci/tools.sh, `install reaper`) under Xvfb with its dummy audio device at
+the case's rate and block: scripts/host-pass/reaper.lua runs the seven
+steps as a ReaScript, each in a fresh configuration with only the one
+plugin on its paths. A cell that fails is played once more, and both
+attempts are kept. `scripts/compat.py summary` lists the tallies and
+every cell that did not pass.
+
+One cell by hand, for a plugin under work:
+
+```sh
+ci/tools.sh install rust alsa reaper
+ci/tools.sh run scripts/host-pass.py reaper --stave target/release/stave \
+  --bundles DIR --format clap --plugin kiln --plugins-version local \
+  --run ctrl:run/local --compat /tmp/compat --work /tmp/host-pass
+```
+
+(`--compat` names a scratch copy of compat/: the store takes only what
+a pipeline run recorded.)

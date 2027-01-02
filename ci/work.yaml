@@ -58,6 +58,7 @@ instances:
         hosts:
           - snapshot.ubuntu.com
           - static.rust-lang.org
+          - www.reaper.fm
           - github.com
           - codeload.github.com
           - objects.githubusercontent.com
