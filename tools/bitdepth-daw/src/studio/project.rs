@@ -1012,6 +1012,80 @@ mod tests {
     }
 
     #[test]
+    fn a_collected_project_moves_with_its_audio_model_and_ir() {
+        use crate::models::replica::{self, Load};
+        let root = projects::scratch("studio-collect");
+        let catalog = Arc::new(vec![bitdepth_plugins::PluginInfo {
+            id: bitdepth_plugins::PluginId::Bundle("/P/BitdepthReplica.vst3".into()),
+            name: "BitdepthReplica".into(),
+            vendor: "Bitdepth Audio".into(),
+            format: bitdepth_plugins::Format::Vst3,
+            kind: bitdepth_plugins::Kind::Effect,
+        }]);
+        let (song, outside) = (root.join("Song"), root.join("Elsewhere"));
+        std::fs::create_dir_all(&song).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let audio = wav::Audio {
+            sample_rate: 48_000,
+            channels: vec![vec![0.1; 4800]],
+        };
+        wav::write(&song.join("Take 1.wav"), &audio).unwrap();
+        let (model, ir) = (outside.join("Amp.nam"), outside.join("Room.wav"));
+        std::fs::write(&model, b"model").unwrap();
+        wav::write(&ir, &audio).unwrap();
+
+        let mut s = studio(song.clone());
+        s.catalog = catalog.clone();
+        s.session.tracks[0].clips.push(Clip {
+            id: 1,
+            name: "Take 1".into(),
+            file: "Take 1.wav".into(),
+            start: 0.0,
+            offset: 0.0,
+            length: 0.1,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: Default::default(),
+            expression: Vec::new(),
+            transpose: 0,
+            detune: 0,
+        });
+        let mut amp: crate::session::Insert = serde_json::from_value(serde_json::json!(
+            {"uid": 7, "plugin": "/P/BitdepthReplica.vst3", "name": "Replica"}
+        ))
+        .unwrap();
+        amp.state = replica::chunk(&Load {
+            model: Some(&model),
+            ir: Some(&ir),
+        })
+        .into();
+        s.session.tracks[0].inserts.push(amp);
+        s.session.next_clip = 2;
+        s.save();
+
+        let collected = root.join("Collected");
+        let report = s.collect_as(collected.clone()).unwrap();
+        assert!(report.missing.is_empty(), "{:?}", report.missing);
+        assert_eq!(report.copied.len(), 2);
+
+        // Another machine: the originals are gone and the folder sits elsewhere.
+        std::fs::remove_dir_all(&outside).unwrap();
+        std::fs::remove_dir_all(&song).unwrap();
+        let moved = root.join("Moved");
+        std::fs::rename(&collected, &moved).unwrap();
+
+        let mut t = studio(root.join("Other"));
+        t.catalog = catalog;
+        t.open_project(moved.clone()).unwrap();
+        assert!(t.media.contains_key("Take 1.wav"), "the clip's audio loads");
+        let paths = replica::paths(&t.session.tracks[0].inserts[0].state).unwrap();
+        assert_eq!(paths.model, Some(moved.join("Models/Amp.nam")));
+        assert_eq!(paths.ir, Some(moved.join("Models/Room.wav")));
+        assert_eq!(std::fs::read(paths.model.unwrap()).unwrap(), b"model");
+        assert!(paths.ir.unwrap().is_file());
+    }
+
+    #[test]
     fn new_projects_come_from_templates() {
         let root = projects::scratch("studio-new");
         let templates = root.join("Templates");

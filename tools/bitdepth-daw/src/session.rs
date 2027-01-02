@@ -522,6 +522,39 @@ impl Clip {
         self.start + self.span(tempo)
     }
 
+    /// The notes it plays at `tempo`: those starting in its window of its
+    /// source (`[skip, skip + span)`) with a length, each with the song beat
+    /// it starts on and its length cut at the clip's end.
+    pub fn played(&self, tempo: f64) -> impl Iterator<Item = (f64, f64, &Note)> {
+        let (span, skip) = (self.span(tempo), self.skip(tempo));
+        self.notes
+            .iter()
+            .filter(move |n| n.beat >= skip && n.beat < skip + span && n.len > 0.0)
+            .map(move |n| {
+                (
+                    self.start + n.beat - skip,
+                    n.len.min(skip + span - n.beat),
+                    n,
+                )
+            })
+    }
+
+    /// The expression in its window at `tempo`, each with its song beat.
+    pub fn played_expression(&self, tempo: f64) -> impl Iterator<Item = (f64, &Expr)> {
+        let (span, skip) = (self.span(tempo), self.skip(tempo));
+        self.expression
+            .iter()
+            .filter(move |x| x.beat >= skip && x.beat < skip + span)
+            .map(move |x| (self.start + x.beat - skip, x))
+    }
+
+    /// Whether a sustain pedal is still down at its end at `tempo` (playing
+    /// lifts it there).
+    pub fn held_at_end(&self, tempo: f64) -> bool {
+        let end = self.skip(tempo) + self.span(tempo);
+        self.sustained(end).last().is_some_and(|(_, to)| *to >= end)
+    }
+
     /// Where the sustain pedal is down, in source beats: `[from, to)`
     /// spans, one still down at the last move running to `until`.
     pub fn sustained(&self, until: f64) -> Vec<(f64, f64)> {
