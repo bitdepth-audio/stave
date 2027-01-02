@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Move ctrl:image/stave-ci's stable channel to DIGEST once ctrl has verified
 # it: image.sync records the version from the registry's commit tag,
-# image.verify boot-tests it on the PC (where the gates run), image.promote
-# moves the channel. The `promote` step of ci/image.yaml, whose run holds
-# exactly those scopes.
+# image.verify boot-tests it on the least busy online container machine
+# (the gates place on any of them; ci/image/verify_machine.py),
+# image.promote moves the channel. The `promote` step of ci/image.yaml,
+# whose run holds exactly those scopes.
 #
 #   DIGEST=sha256:… ci/image/promote.sh
 set -euo pipefail
 
 IMAGE=ctrl:image/stave-ci
-MACHINE=ctrl:machine/pc
+MACHINE=$(ctrl list --kind machine -o json | python3 -I "$(dirname "$0")/verify_machine.py")
 DIGEST=${DIGEST:?DIGEST names the version to promote}
 [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "ci/image/promote.sh: $DIGEST is not a digest" >&2; exit 2; }
 VERSION="ctrl:version/stave-ci@$DIGEST"

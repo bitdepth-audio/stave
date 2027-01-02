@@ -44,6 +44,19 @@ instances:
     priority: batch
     isolation: {idmap: isolated, nesting: false, privileged: false}
     caches: none
+    # The coding harness connects to OpenAI through ab.chatgpt.com. The rest
+    # are ci/tools.sh's downloads: ALSA, rustup and the toolchains, and GitHub
+    # release assets (github.com redirects them). ctrl refuses any host an
+    # instance does not declare (m-01a2c96f); scripts/tests/test_egress.py.
+    egress:
+      declared:
+        hosts:
+          - ab.chatgpt.com
+          - github.com
+          - release-assets.githubusercontent.com
+          - objects.githubusercontent.com
+          - snapshot.ubuntu.com
+          - static.rust-lang.org
 steps:
   checkout:
     instance: worker
